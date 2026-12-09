@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 import kotlin.math.abs
 
 class EngineeringEngineTest {
@@ -153,5 +154,27 @@ class EngineeringEngineTest {
         assertTrue(overall in 0.0..100.0)
         assertEquals(1, summaries.size)
         assertEquals(10.0, summaries.first().weightedPercent, 0.05)
+    }
+
+    @Test
+    fun arabicLocale_keepsIsoDatesAndWesternChainagesClean() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            assertEquals("7+050", ChainageEngine.formatMetersToChainage(7050L, DigitPreference.WESTERN))
+            val parsed = WhatsAppChatParser.parseChatText(
+                "استلام قطاع فرمة SR5 / من 0+000 إلى 0+400 / الفتح"
+            )
+            assertEquals(1, parsed.size)
+            assertTrue(Regex("""\d{4}-\d{2}-\d{2}""").matches(parsed.first().workDate))
+            val aid = ChainageEngine.assetIdFor("طريق 1 / SR-10")
+            assertTrue(Regex("""^[a-zA-Z0-9_-]+$""").matches(aid))
+            assertEquals(ChainageEngine.assetIdFor("sr 10"), ChainageEngine.assetIdFor("SR10"))
+            assertEquals(ChainageEngine.assetIdFor("SR-10"), ChainageEngine.assetIdFor("SR10"))
+            assertFalse(ChainageEngine.assetIdFor("طريق 1") == ChainageEngine.assetIdFor("مدق 1"))
+            assertFalse(ChainageEngine.assetIdFor("أحواض الغربية") == ChainageEngine.assetIdFor("أحواض الشرقية"))
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 }

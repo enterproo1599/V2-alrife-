@@ -15,6 +15,7 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.ByteArrayInputStream
 import java.io.StringReader
+import java.util.UUID
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.*
@@ -215,7 +216,7 @@ object SmartFileImporter {
                         WorkSectionRecord(
                             projectId = projectId,
                             memberUids = memberUids,
-                            assetId = "asset_${roadCode.replace(" ", "_")}",
+                            assetId = ChainageEngine.assetIdFor(roadCode),
                             assetCode = roadCode,
                             companyName = comp,
                             workItemKey = extLayer.ifBlank { "form" },
@@ -241,7 +242,7 @@ object SmartFileImporter {
         val assetRecords = assetsMap.map { (code, pts) ->
             val len = GeoCoordinateConverter.polylineLengthMeters(pts).coerceAtLeast(100L)
             AssetRecord(
-                id = "asset_${code.replace(" ", "_").replace("-", "_")}",
+                id = ChainageEngine.assetIdFor(code),
                 projectId = projectId,
                 memberUids = memberUids,
                 code = code,
@@ -460,7 +461,7 @@ object SmartFileImporter {
                 WorkSectionRecord(
                     projectId = projectId,
                     memberUids = memberUids,
-                    assetId = "asset_${road.replace(" ", "_")}",
+                    assetId = ChainageEngine.assetIdFor(road),
                     assetCode = road,
                     companyName = comp,
                     workItemKey = layer,
@@ -478,7 +479,7 @@ object SmartFileImporter {
 
         val assets = roadMaxM.map { (code, maxEnd) ->
             AssetRecord(
-                id = "asset_${code.replace(" ", "_")}",
+                id = ChainageEngine.assetIdFor(code),
                 projectId = projectId,
                 memberUids = memberUids,
                 code = code,
@@ -537,12 +538,12 @@ object SmartFileImporter {
         val requests = mutableListOf<InspectionRequestRecord>()
 
         for ((index, e) in entries.withIndex()) {
-            val assetId = "asset_${e.assetCode.replace(" ", "_").replace("-", "_")}"
+            val assetId = ChainageEngine.assetIdFor(e.assetCode)
             val prev = roadMaxM[e.assetCode]
             roadMaxM[e.assetCode] = maxOf(prev?.first ?: 0L, e.toM) to e.isBasin
 
             val sec = WorkSectionRecord(
-                id = "wa_sec_${index}_${System.currentTimeMillis() % 10000}",
+                id = "wa_sec_${index}_${UUID.randomUUID().toString().take(8)}",
                 projectId = projectId,
                 memberUids = memberUids,
                 assetId = assetId,
@@ -563,7 +564,7 @@ object SmartFileImporter {
 
             requests.add(
                 InspectionRequestRecord(
-                    id = "wa_req_${index}_${System.currentTimeMillis() % 10000}",
+                    id = "wa_req_${index}_${UUID.randomUUID().toString().take(8)}",
                     projectId = projectId,
                     memberUids = memberUids,
                     assetId = assetId,
@@ -582,7 +583,7 @@ object SmartFileImporter {
 
         val assets = roadMaxM.map { (code, pair) ->
             AssetRecord(
-                id = "asset_${code.replace(" ", "_").replace("-", "_")}",
+                id = ChainageEngine.assetIdFor(code),
                 projectId = projectId,
                 memberUids = memberUids,
                 code = code,

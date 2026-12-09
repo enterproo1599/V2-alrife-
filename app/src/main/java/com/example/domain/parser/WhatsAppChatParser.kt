@@ -3,6 +3,7 @@ package com.example.domain.parser
 import com.example.domain.model.ChainageEngine
 import com.example.domain.model.RequestStatus
 import com.example.domain.model.SectionStatus
+import java.util.Locale
 
 data class ParsedWhatsAppEntry(
     val sender: String,
@@ -210,12 +211,14 @@ object WhatsAppChatParser {
         val year = if (p3 < 100) 2000 + p3 else p3
         // Handle both DD/MM/YYYY (Arabic WhatsApp) and M/D/YY (English WhatsApp)
         val (day, month) = if (p2 > 12) p2 to p1 else p1 to p2
-        return "%04d-%02d-%02d".format(year, month.coerceIn(1, 12), day.coerceIn(1, 31))
+        return String.format(Locale.US, "%04d-%02d-%02d", year, month.coerceIn(1, 12), day.coerceIn(1, 31))
     }
 
     private fun todayFallback(): String {
         val cal = java.util.Calendar.getInstance()
-        return "%04d-%02d-%02d".format(
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
             cal.get(java.util.Calendar.YEAR),
             cal.get(java.util.Calendar.MONTH) + 1,
             cal.get(java.util.Calendar.DAY_OF_MONTH)

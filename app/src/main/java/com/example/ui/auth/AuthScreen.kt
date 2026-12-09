@@ -20,9 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -59,6 +59,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.data.local.AppUserSettings
 import com.example.domain.model.ProjectRole
@@ -196,7 +197,7 @@ fun AuthScreen(
                                     strokeWidth = 2.5.dp
                                 )
                             } else {
-                                Icon(Icons.Rounded.Login, contentDescription = "Google Sign In")
+                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = "Google Sign In")
                                 Spacer(Modifier.size(8.dp))
                                 Text("تسجيل الدخول بحساب Google (مزامنة سحابية فورية)", fontWeight = FontWeight.Bold)
                             }
@@ -389,6 +390,8 @@ private fun attemptAutoSignIn(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onSuccess()
             }
+        } catch (_: NoCredentialException) {
+            // No previously authorized Google account on device
         } catch (_: Exception) {
             // Silent check stays quiet on clean emulator
         }
@@ -428,6 +431,9 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(AUTH_TAG, "No Google credentials found on device: ${e.message}", e)
+            onError("لا يوجد حساب Google مضاف على الجهاز حالياً. أضف حساب Google من إعدادات الهاتف أو استخدم (طرق أخرى) بأكواد الأدوار.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onError(e.localizedMessage ?: "فشل تسجيل الدخول بحساب Google")

@@ -18,9 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CallSplit
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Merge
@@ -61,6 +61,7 @@ import com.example.ui.theme.SubgradeBlue
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.OverlapResolutionMode
+import java.util.Locale
 
 @Composable
 fun AssetsAndSectionsTab(
@@ -107,7 +108,7 @@ fun AssetsAndSectionsTab(
                                 onClick = { showWhatsAppPasteDialog = true },
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("paste_whatsapp_button")
                             ) {
-                                Icon(Icons.Rounded.Chat, contentDescription = null)
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
                                 Text("لصق واتساب", maxLines = 1)
                             }
@@ -165,7 +166,7 @@ fun AssetsAndSectionsTab(
                                     Text("إبقاء ب")
                                 }
                                 OutlinedButton(onClick = { viewModel.resolveOverlap(conflict, OverlapResolutionMode.SPLIT) }, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Rounded.CallSplit, contentDescription = null)
+                                    Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null)
                                     Text("تقسيم")
                                 }
                             }
@@ -225,12 +226,7 @@ fun AssetsAndSectionsTab(
                                     Text("ملاحظة: ${sec.note}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            IconButton(onClick = {
-                                state.activeProject?.let { viewModel.resolveOverlap(
-                                    com.example.domain.model.OverlapConflict(sec.assetCode, sec.companyName, sec.workItemKey, sec, sec, 0L),
-                                    OverlapResolutionMode.KEEP_NEWER
-                                ) }
-                            }) {
+                            IconButton(onClick = { viewModel.deleteSection(sec) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "حذف", tint = RejectedCrimson.copy(alpha = 0.7f))
                             }
                         }
@@ -254,7 +250,7 @@ fun AssetsAndSectionsTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("${pt.pointNo} (${pt.code ?: "N/A"})", fontWeight = FontWeight.Bold)
-                            Text("E=${"%.2f".format(pt.eastX)}  N=${"%.2f".format(pt.northY)}  Z=${"%.2f".format(pt.elevZ)}")
+                            Text("E=${"%.2f".format(Locale.US, pt.eastX)}  N=${"%.2f".format(Locale.US, pt.northY)}  Z=${"%.2f".format(Locale.US, pt.elevZ)}")
                         }
                     }
                 }

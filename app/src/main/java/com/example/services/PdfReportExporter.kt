@@ -10,6 +10,7 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.toColorInt
 import com.example.R
 import com.example.domain.model.AssetRecord
 import com.example.domain.model.ChainageEngine
@@ -92,20 +93,20 @@ object PdfReportExporter {
         digitPref: DigitPreference,
         footerNote: String
     ) {
-        val bgPaint = Paint().apply { color = Color.parseColor("#FFFFFF") }
+        val bgPaint = Paint().apply { color = "#FFFFFF".toColorInt() }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         // Header banner
-        val headerPaint = Paint().apply { color = Color.parseColor("#0F172A") }
+        val headerPaint = Paint().apply { color = "#0F172A".toColorInt() }
         canvas.drawRect(24f, 20f, w - 24f, 108f, headerPaint)
         val goldLine = Paint().apply {
-            color = Color.parseColor("#D4A344")
+            color = "#D4A344".toColorInt()
             strokeWidth = 3f
         }
         canvas.drawLine(24f, 108f, w - 24f, 108f, goldLine)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FDE68A")
+            color = "#FDE68A".toColorInt()
             typeface = Typeface.create(amiri, Typeface.BOLD)
             textSize = 18f
             textAlign = Paint.Align.CENTER
@@ -117,13 +118,13 @@ object PdfReportExporter {
             textAlign = Paint.Align.CENTER
         }
         val sidePaintRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FDE68A")
+            color = "#FDE68A".toColorInt()
             typeface = Typeface.create(cairo, Typeface.BOLD)
             textSize = 11f
             textAlign = Paint.Align.RIGHT
         }
         val sidePaintLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
+            color = "#CBD5E1".toColorInt()
             typeface = Typeface.create(cairo, Typeface.BOLD)
             textSize = 11f
             textAlign = Paint.Align.LEFT
@@ -136,9 +137,9 @@ object PdfReportExporter {
         canvas.drawText("الجهة المالكة: ${project.clientName}", 38f, 94f, sidePaintLeft)
 
         // KPI Summary Bar
-        val kpiBg = Paint().apply { color = Color.parseColor("#F8F6F1") }
+        val kpiBg = Paint().apply { color = "#F8F6F1".toColorInt() }
         val kpiBorder = Paint().apply {
-            color = Color.parseColor("#D4A344")
+            color = "#D4A344".toColorInt()
             style = Paint.Style.STROKE
             strokeWidth = 1.5f
         }
@@ -148,7 +149,7 @@ object PdfReportExporter {
 
         val totalTargetKm = assets.sumOf { it.targetLengthM } / 1000.0
         val kpiText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+            color = "#0F172A".toColorInt()
             typeface = Typeface.create(cairo, Typeface.BOLD)
             textSize = 13f
             textAlign = Paint.Align.CENTER
@@ -170,9 +171,9 @@ object PdfReportExporter {
         val perItemW = if (workItems.isNotEmpty()) remW / workItems.size else remW
         workItems.forEach { _ -> colWidths.add(perItemW) }
 
-        val thPaint = Paint().apply { color = Color.parseColor("#1E293B") }
+        val thPaint = Paint().apply { color = "#1E293B".toColorInt() }
         val thText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FDE68A")
+            color = "#FDE68A".toColorInt()
             typeface = Typeface.create(cairo, Typeface.BOLD)
             textSize = 10.5f
             textAlign = Paint.Align.CENTER
@@ -194,22 +195,22 @@ object PdfReportExporter {
         }
 
         // Data Rows
-        val cellPaintEven = Paint().apply { color = Color.parseColor("#FFFFFF") }
-        val cellPaintOdd = Paint().apply { color = Color.parseColor("#F8FAFC") }
+        val cellPaintEven = Paint().apply { color = "#FFFFFF".toColorInt() }
+        val cellPaintOdd = Paint().apply { color = "#F8FAFC".toColorInt() }
         val gridPaint = Paint().apply {
-            color = Color.parseColor("#CBD5E1")
+            color = "#CBD5E1".toColorInt()
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
         }
         val cellText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+            color = "#0F172A".toColorInt()
             typeface = Typeface.create(cairo, Typeface.NORMAL)
             textSize = 10.5f
             textAlign = Paint.Align.CENTER
         }
         val cellBold = Paint(cellText).apply {
             typeface = Typeface.create(cairo, Typeface.BOLD)
-            color = Color.parseColor("#059669")
+            color = "#059669".toColorInt()
         }
 
         var y = startY + rowH
@@ -236,7 +237,7 @@ object PdfReportExporter {
 
         // Footer Branding & Note
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#334155")
+            color = "#334155".toColorInt()
             typeface = Typeface.create(cairo, Typeface.BOLD)
             textSize = 10.5f
             textAlign = Paint.Align.CENTER

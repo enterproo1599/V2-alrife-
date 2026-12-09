@@ -72,6 +72,7 @@ import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -98,6 +99,8 @@ fun MapTab(
             client.lastLocation.addOnSuccessListener { loc ->
                 if (loc != null) deviceLatLng = loc.latitude to loc.longitude
             }
+        } else {
+            viewModel.showToast("يرجى تفعيل صلاحية الموقع لتحديد موقعك على الخريطة")
         }
     }
 
@@ -315,7 +318,7 @@ fun MapTab(
                                 "${state.gnssFix.matchedAssetCode} • ${ChainageEngine.formatMetersToChainage(it, state.settings.digitPreference)}"
                             } ?: "خارج نطاق المحطات المسجلة"
                             Text(
-                                text = "E=${"%.1f".format(state.gnssFix.easting)}  N=${"%.1f".format(state.gnssFix.northing)}  |  $ch",
+                                text = "E=${"%.1f".format(Locale.US, state.gnssFix.easting)}  N=${"%.1f".format(Locale.US, state.gnssFix.northing)}  |  $ch",
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium
                             )

@@ -1,6 +1,7 @@
 package com.example.domain.model
 
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -70,7 +71,7 @@ object ChainageEngine {
             .replace('ى', 'ي')
             .replace('ة', 'ه')
             .replace(Regex("\\s+"), " ")
-            .lowercase()
+            .lowercase(Locale.US)
     }
 
     /**
@@ -112,18 +113,36 @@ object ChainageEngine {
         val safe = max(0L, meters)
         val km = safe / 1000L
         val m = safe % 1000L
-        val formatted = String.format("%d+%03d", km, m)
+        val formatted = String.format(Locale.US, "%d+%03d", km, m)
         return formatDigits(formatted, pref)
     }
 
     fun normalizeRoadCode(raw: String): String {
         val w = toWesternDigits(raw)
-            .uppercase()
+            .uppercase(Locale.US)
             .replace(Regex("[\\u200E\\u200F]"), "")
-            .replace(Regex("\\b(SR|MR|RD)\\s*-\\s*(\\d+)"), "$1$2")
+            .replace(Regex("\\b(SR|MR|RD)[\\s-]+(\\d+)"), "$1$2")
             .replace(Regex("\\s+"), " ")
             .trim()
         return w
+    }
+
+    fun assetIdFor(code: String): String {
+        val norm = normalizeRoadCode(code)
+        val hasNonAscii = norm.any { it.code > 127 }
+        val asciiSlug = norm
+            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+            .take(80)
+        if (!hasNonAscii && asciiSlug.isNotBlank()) {
+            return "asset_$asciiSlug"
+        }
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(normalizeArabicText(norm).ifBlank { code }.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(Locale.US, it) }
+            .take(10)
+        return if (asciiSlug.isNotBlank()) "asset_${asciiSlug}_$hash" else "asset_ar_$hash"
     }
 
     fun normalizeCompanyName(raw: String, extraAliases: Map<String, List<String>> = emptyMap()): String {
@@ -222,7 +241,7 @@ object ChainageEngine {
     ): String {
         val raw = "$projectId|${normalizeCompanyName(company)}|${normalizeRoadCode(assetCode)}|$workItemKey|$fromM|$toM|$workDate"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return digest.take(12).joinToString("") { "%02x".format(it) }
+        return digest.take(12).joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
     fun computeWeightedProgress(

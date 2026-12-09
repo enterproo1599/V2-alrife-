@@ -34,6 +34,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "AiAssistantService"
@@ -210,27 +211,35 @@ class AiAssistantService {
                 })
             }.toString()
 
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
-            val request = Request.Builder()
-                .url(url)
-                .post(reqJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
+            val candidateModels = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")
+            var lastError: IllegalStateException? = null
+            for (modelId in candidateModels) {
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
+                val request = Request.Builder()
+                    .url(url)
+                    .post(reqJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
 
-            okHttp.newCall(request).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("خطأ من مفتاح Gemini API (${resp.code}): ${bodyStr.take(180)}")
+                okHttp.newCall(request).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        val root = JSONObject(bodyStr)
+                        val candidates = root.optJSONArray("candidates") ?: JSONArray()
+                        return@withContext candidates.optJSONObject(0)
+                            ?.optJSONObject("content")
+                            ?.optJSONArray("parts")
+                            ?.optJSONObject(0)
+                            ?.optString("text")
+                            .orEmpty()
+                    }
+                    val err = IllegalStateException("خطأ من مفتاح Gemini API (${resp.code}): ${bodyStr.take(180)}")
+                    lastError = err
+                    if (resp.code != 404 && resp.code != 400) {
+                        throw err
+                    }
                 }
-                val root = JSONObject(bodyStr)
-                val candidates = root.optJSONArray("candidates") ?: JSONArray()
-                val text = candidates.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    .orEmpty()
-                text
             }
+            throw (lastError ?: IllegalStateException("تعذر الاتصال بنموذج Gemini عبر المفتاح المخصص"))
         }
 
     private fun parseProposalJson(rawJson: String): AiActionProposal {
@@ -260,7 +269,7 @@ class AiAssistantService {
         val proj = ctx.activeProject
         val companiesTxt = ctx.companySummaries.joinToString("\n") { c ->
             val layers = c.coveredByWorkItemMeters.entries.joinToString(", ") { "${it.key}:${it.value}م" }
-            "- ${c.companyName}: ${"%.1f".format(c.weightedPercent)}% | أهداف=${c.totalTargetMeters}م | ($layers)"
+            "- ${c.companyName}: ${"%.1f".format(Locale.US, c.weightedPercent)}% | أهداف=${c.totalTargetMeters}م | ($layers)"
         }.ifBlank { "لا توجد شركات بعد." }
 
         val assetsTxt = ctx.assets.take(25).joinToString(", ") { "${it.code}(${it.targetLengthM}م)" }
@@ -275,7 +284,7 @@ class AiAssistantService {
             إجمالي المشاريع بالمنصة: ${ctx.allProjectsCount}
             المشروع النشط: ${proj?.name ?: "لم يُنشأ مشروع بعد"}
             نظام الإحداثيات: ${proj?.crsEpsg ?: "EPSG:32636"}
-            نسبة التنفيذ الكلية الموزونة: ${"%.2f".format(ctx.overallWeightedPercent)}%
+            نسبة التنفيذ الكلية الموزونة: ${"%.2f".format(Locale.US, ctx.overallWeightedPercent)}%
             عدد التداخلات المكتشفة: ${ctx.overlaps.size}
             عدد طلبات الفحص المعلقة: ${ctx.requests.count { it.status == "pending" }}
             الأصول / الطرق (${ctx.assets.size}): $assetsTxt

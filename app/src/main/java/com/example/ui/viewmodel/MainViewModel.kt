@@ -224,6 +224,8 @@ class MainViewModel(
 
     fun clearToast() { _toast.value = null }
 
+    fun showToast(message: String) { _toast.value = message }
+
     fun selectProject(projectId: String) {
         viewModelScope.launch { sync.prefs.setActiveProjectId(projectId) }
     }
@@ -405,12 +407,13 @@ class MainViewModel(
         val hash = ChainageEngine.computeDedupHash(proj.id, cleanComp, cleanRoad, workItemKey, lo, hi, today)
 
         viewModelScope.launch {
+            val assetId = ChainageEngine.assetIdFor(cleanRoad)
             val assetExists = uiState.value.assets.any { ChainageEngine.normalizeRoadCode(it.code) == cleanRoad }
             if (!assetExists) {
                 sync.saveAssets(
                     listOf(
                         AssetRecord(
-                            id = "asset_${cleanRoad.replace(" ", "_")}",
+                            id = assetId,
                             projectId = proj.id,
                             memberUids = (proj.memberUids + actorUid).distinct(),
                             code = cleanRoad,
@@ -434,7 +437,7 @@ class MainViewModel(
                         id = "sec_${UUID.randomUUID().toString().take(10)}",
                         projectId = proj.id,
                         memberUids = (proj.memberUids + actorUid).distinct(),
-                        assetId = "asset_${cleanRoad.replace(" ", "_")}",
+                        assetId = assetId,
                         assetCode = cleanRoad,
                         companyName = cleanComp,
                         workItemKey = workItemKey,
@@ -449,6 +452,14 @@ class MainViewModel(
                 )
             )
             _toast.value = "تم تسجيل القطاع ومزامنته تلقائياً"
+        }
+    }
+
+    fun deleteSection(section: WorkSectionRecord) {
+        val proj = uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            sync.deleteSection(proj.id, section.id)
+            _toast.value = "تم حذف القطاع ومزامنته"
         }
     }
 
@@ -510,7 +521,7 @@ class MainViewModel(
                         id = "req_${UUID.randomUUID().toString().take(10)}",
                         projectId = proj.id,
                         memberUids = (proj.memberUids + actorUid).distinct(),
-                        assetId = "asset_${cleanRoad.replace(" ", "_")}",
+                        assetId = ChainageEngine.assetIdFor(cleanRoad),
                         assetCode = cleanRoad,
                         companyName = cleanComp,
                         workItemKey = workItemKey,

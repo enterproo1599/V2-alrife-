@@ -14,7 +14,18 @@ import java.io.File
  */
 object WebPortalExporter {
 
+    private fun escHtml(raw: String): String = raw
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
     fun buildLiveHtmlPortal(context: Context, appTitle: String, officeName: String, clientName: String, engineerCredit: String): String {
+        val safeTitle = escHtml(appTitle)
+        val safeOffice = escHtml(officeName)
+        val safeClient = escHtml(clientName)
+        val safeEng = escHtml(engineerCredit)
         val opts = runCatching { FirebaseApp.getInstance().options }.getOrNull()
         val apiKey = opts?.apiKey.orEmpty()
         val projectId = opts?.projectId.orEmpty().ifBlank { "gen-lang-client-0453109611" }
@@ -28,7 +39,7 @@ object WebPortalExporter {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>$appTitle — البوابة السحابية الحية</title>
+  <title>$safeTitle — البوابة السحابية الحية</title>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet" />
   <style>
     :root { --navy: #0f172a; --slate: #1e293b; --gold: #d4a344; --bg: #f8f6f1; --green: #059669; }
@@ -51,8 +62,8 @@ object WebPortalExporter {
 <body>
   <header>
     <div>
-      <h2 style="margin:0">$appTitle</h2>
-      <small style="color:#cbd5e1">$officeName | $clientName</small>
+      <h2 style="margin:0">$safeTitle</h2>
+      <small style="color:#cbd5e1">$safeOffice | $safeClient</small>
     </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span class="badge"><span class="live-dot"></span>مزامنة حية مع تطبيق الأندرويد</span>
@@ -106,7 +117,7 @@ object WebPortalExporter {
   </main>
 
   <footer style="text-align:center;padding:18px;color:#64748b;font-size:13px">
-    $engineerCredit
+    $safeEng
   </footer>
 
   <script type="module">
@@ -138,6 +149,10 @@ object WebPortalExporter {
       else await signInWithPopup(auth, new GoogleAuthProvider());
     };
 
+    function esc(v) {
+      return String(v ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+
     onAuthStateChanged(auth, (user) => {
       currentUser = user;
       authBtn.textContent = user ? ("خروج (" + (user.displayName || user.email) + ")") : "تسجيل الدخول بحساب Google";
@@ -148,7 +163,7 @@ object WebPortalExporter {
       const pq = query(collection(db, "projects"), where("memberUids", "array-contains", user.uid));
       onSnapshot(pq, (snap) => {
         projects = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        projectSelect.innerHTML = projects.map(p => `<option value="${'$'}{p.id}">${'$'}{p.name}</option>`).join("");
+        projectSelect.innerHTML = projects.map(p => `<option value="${'$'}{esc(p.id)}">${'$'}{esc(p.name)}</option>`).join("");
         if (projects.length > 0) subscribeProject(projects[0].id);
       });
     });
@@ -167,13 +182,13 @@ object WebPortalExporter {
         document.getElementById("kpiSec").textContent = rows.length;
         document.getElementById("secBody").innerHTML = rows.slice(0, 80).map(r => `
           <tr>
-            <td><strong>${'$'}{r.assetCode}</strong></td>
-            <td>${'$'}{r.companyName}</td>
-            <td>${'$'}{r.workItemKey}</td>
-            <td>${'$'}{r.fromM}</td>
-            <td>${'$'}{r.toM}</td>
-            <td>${'$'}{r.status}</td>
-            <td>${'$'}{r.workDate || ""}</td>
+            <td><strong>${'$'}{esc(r.assetCode)}</strong></td>
+            <td>${'$'}{esc(r.companyName)}</td>
+            <td>${'$'}{esc(r.workItemKey)}</td>
+            <td>${'$'}{esc(r.fromM)}</td>
+            <td>${'$'}{esc(r.toM)}</td>
+            <td>${'$'}{esc(r.status)}</td>
+            <td>${'$'}{esc(r.workDate || "")}</td>
           </tr>
         `).join("");
       });
@@ -187,14 +202,15 @@ object WebPortalExporter {
       const item = document.getElementById("inItem").value;
       const f = parseInt(document.getElementById("inFrom").value || "0", 10);
       const t = parseInt(document.getElementById("inTo").value || "0", 10);
-      if (!road || t <= f) return alert("أدخل كود الطريق ومحطات صحيحة");
+      if (!road || Number.isNaN(f) || Number.isNaN(t) || t <= f) return alert("أدخل كود الطريق ومحطات صحيحة");
 
       const proj = projects.find(p => p.id === pid);
       const secId = "web_sec_" + Date.now();
+      const safeAssetId = ("asset_" + road.replace(/[^a-zA-Z0-9_-]/g, "_")).slice(0, 110);
       await setDoc(doc(db, "projects", pid, "sections", secId), {
         projectId: pid,
         memberUids: proj?.memberUids || [currentUser.uid],
-        assetId: "asset_" + road.replace(/\s+/g, "_"),
+        assetId: safeAssetId,
         assetCode: road,
         companyName: comp,
         workItemKey: item,

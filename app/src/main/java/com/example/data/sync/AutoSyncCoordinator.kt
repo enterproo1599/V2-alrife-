@@ -279,43 +279,45 @@ class AutoSyncCoordinator(
         scope.launch { drainPendingQueue() }
     }
 
-    suspend fun drainPendingQueue() = drainMutex.withLock {
-        val user = Firebase.auth.currentUser ?: return
-        val pending = db.syncQueueDao().getAllPending()
-        if (pending.isEmpty()) return
+    suspend fun drainPendingQueue() {
+        drainMutex.withLock {
+            val user = Firebase.auth.currentUser ?: return
+            val pending = db.syncQueueDao().getAllPending()
+            if (pending.isEmpty()) return
 
-        _syncStatus.value = _syncStatus.value.copy(isSyncing = true, lastError = null)
-        var lastErr: String? = null
+            _syncStatus.value = _syncStatus.value.copy(isSyncing = true, lastError = null)
+            var lastErr: String? = null
 
-        for (op in pending) {
-            try {
-                val res = dispatchToCloud(op, user.displayName ?: displayNameCache)
-                if (res.isSuccess) {
-                    db.syncQueueDao().remove(op.opKey)
-                    pushWebhookIfConfigured(op)
-                } else {
-                    lastErr = res.exceptionOrNull()?.localizedMessage
-                    db.syncQueueDao().enqueue(
-                        op.copy(
-                            retryCount = op.retryCount + 1,
-                            lastAttemptMillis = System.currentTimeMillis(),
-                            lastError = lastErr
+            for (op in pending) {
+                try {
+                    val res = dispatchToCloud(op, user.displayName ?: displayNameCache)
+                    if (res.isSuccess) {
+                        db.syncQueueDao().remove(op.opKey)
+                        pushWebhookIfConfigured(op)
+                    } else {
+                        lastErr = res.exceptionOrNull()?.localizedMessage
+                        db.syncQueueDao().enqueue(
+                            op.copy(
+                                retryCount = op.retryCount + 1,
+                                lastAttemptMillis = System.currentTimeMillis(),
+                                lastError = lastErr
+                            )
                         )
-                    )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("AutoSync", "Sync item failed: ${op.opKey}", e)
+                    lastErr = e.localizedMessage
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("AutoSync", "Sync item failed: ${op.opKey}", e)
-                lastErr = e.localizedMessage
             }
-        }
 
-        _syncStatus.value = _syncStatus.value.copy(
-            isSyncing = false,
-            lastSyncedMillis = if (lastErr == null) System.currentTimeMillis() else _syncStatus.value.lastSyncedMillis,
-            lastError = lastErr
-        )
+            _syncStatus.value = _syncStatus.value.copy(
+                isSyncing = false,
+                lastSyncedMillis = if (lastErr == null) System.currentTimeMillis() else _syncStatus.value.lastSyncedMillis,
+                lastError = lastErr
+            )
+        }
     }
 
     private suspend fun dispatchToCloud(op: SyncQueueEntity, displayName: String): Result<Unit> {

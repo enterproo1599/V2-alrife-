@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -99,6 +99,7 @@ import com.example.ui.theme.SyncGreen
 import com.example.ui.theme.WarmAmber
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
+import java.util.Locale
 
 enum class AppTab(val label: String, val icon: ImageVector, val testTag: String) {
     DASHBOARD("الرئيسية", Icons.Rounded.Dashboard, "tab_dashboard"),
@@ -188,7 +189,7 @@ fun MainAppShell(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = "${proj.name} (${ChainageEngine.formatDigits((proj.totalTargetLengthM / 1000.0).let { "%.1f".format(it) }, state.settings.digitPreference)} كم)",
+                                            text = "${proj.name} (${ChainageEngine.formatDigits((proj.totalTargetLengthM / 1000.0).let { "%.1f".format(Locale.US, it) }, state.settings.digitPreference)} كم)",
                                             fontWeight = if (proj.id == state.activeProject?.id) FontWeight.Bold else FontWeight.Normal
                                         )
                                     },
@@ -625,7 +626,7 @@ private fun AiAssistantModalSheet(
                     },
                     modifier = Modifier.size(48.dp).testTag("ai_send_button")
                 ) {
-                    Icon(Icons.Rounded.Send, contentDescription = "إرسال", tint = ChampagneGold)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = ChampagneGold)
                 }
             }
             Spacer(Modifier.height(14.dp))

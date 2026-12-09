@@ -51,6 +51,12 @@ class CloudSyncRepository(
         return if (cleaned.isNotBlank()) cleaned else "${fallbackPrefix}_${UUID.randomUUID().toString().take(8)}"
     }
 
+    private fun mapOfNonNull(vararg pairs: Pair<String, Any?>): Map<String, Any> = buildMap {
+        for ((k, v) in pairs) {
+            if (v != null) put(k, v)
+        }
+    }
+
     private inline fun <reified T> observeMemberScopedCollection(
         collectionPath: String,
         uid: String
@@ -136,22 +142,22 @@ class CloudSyncRepository(
             path = ref.path
             val snap = ref.get().await()
             if (snap.exists()) {
-                val updates = mapOf(
+                val updates = mapOfNonNull(
                     "displayName" to displayName.ifBlank { "مهندس" }.take(100),
                     "email" to email.take(200),
                     "activeProjectId" to activeProjectId?.take(128),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
+                )
                 ref.update(updates).await()
             } else {
-                val createMap = mapOf(
+                val createMap = mapOfNonNull(
                     "userId" to uid,
                     "displayName" to displayName.ifBlank { "مهندس" }.take(100),
                     "email" to email.take(200),
                     "activeProjectId" to activeProjectId?.take(128),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
+                )
                 ref.set(createMap).await()
             }
             Result.success(Unit)
@@ -281,7 +287,7 @@ class CloudSyncRepository(
             val ref = db.document(path)
             val snap = ref.get().await()
             val members = (asset.memberUids + uid).distinct().take(50)
-            val baseMap = mutableMapOf<String, Any?>(
+            val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "contractId" to asset.contractId?.take(128),
                 "code" to asset.code.take(80),
@@ -293,11 +299,15 @@ class CloudSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (snap.exists()) {
-                ref.update(baseMap.filterValues { it != null } as Map<String, Any>).await()
+                ref.update(mapOfNonNull(*commonPairs)).await()
             } else {
-                baseMap["projectId"] = pid
-                baseMap["createdAt"] = FieldValue.serverTimestamp()
-                ref.set(baseMap.filterValues { it != null } as Map<String, Any>).await()
+                ref.set(
+                    mapOfNonNull(
+                        *commonPairs,
+                        "projectId" to pid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -319,7 +329,7 @@ class CloudSyncRepository(
             val members = (section.memberUids + uid).distinct().take(50)
             val lo = minOf(section.fromM, section.toM).coerceAtLeast(0L)
             val hi = maxOf(section.fromM, section.toM).coerceAtLeast(lo)
-            val map = mutableMapOf<String, Any?>(
+            val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "contractId" to section.contractId?.take(128),
                 "assetId" to safeFirestoreId(section.assetId, "asset"),
@@ -338,11 +348,15 @@ class CloudSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (snap.exists()) {
-                ref.update(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.update(mapOfNonNull(*commonPairs)).await()
             } else {
-                map["projectId"] = pid
-                map["createdAt"] = FieldValue.serverTimestamp()
-                ref.set(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.set(
+                    mapOfNonNull(
+                        *commonPairs,
+                        "projectId" to pid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -380,7 +394,7 @@ class CloudSyncRepository(
             val members = (req.memberUids + uid).distinct().take(50)
             val lo = minOf(req.fromM, req.toM).coerceAtLeast(0L)
             val hi = maxOf(req.fromM, req.toM).coerceAtLeast(lo)
-            val map = mutableMapOf<String, Any?>(
+            val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "assetId" to safeFirestoreId(req.assetId, "asset"),
                 "assetCode" to req.assetCode.ifBlank { "ROAD" }.take(80),
@@ -398,12 +412,16 @@ class CloudSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (snap.exists()) {
-                ref.update(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.update(mapOfNonNull(*commonPairs)).await()
             } else {
-                map["projectId"] = pid
-                map["requestedBy"] = uid
-                map["createdAt"] = FieldValue.serverTimestamp()
-                ref.set(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.set(
+                    mapOfNonNull(
+                        *commonPairs,
+                        "projectId" to pid,
+                        "requestedBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -423,7 +441,7 @@ class CloudSyncRepository(
             val ref = db.document(path)
             val snap = ref.get().await()
             val members = (pt.memberUids + uid).distinct().take(50)
-            val map = mutableMapOf<String, Any?>(
+            val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "assetCode" to pt.assetCode?.take(80),
                 "pointNo" to pt.pointNo.ifBlank { "P1" }.take(40),
@@ -435,11 +453,15 @@ class CloudSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (snap.exists()) {
-                ref.update(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.update(mapOfNonNull(*commonPairs)).await()
             } else {
-                map["projectId"] = pid
-                map["createdAt"] = FieldValue.serverTimestamp()
-                ref.set(map.filterValues { it != null } as Map<String, Any>).await()
+                ref.set(
+                    mapOfNonNull(
+                        *commonPairs,
+                        "projectId" to pid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -456,7 +478,7 @@ class CloudSyncRepository(
         return try {
             val uid = requireUserId()
             val ref = db.document(path)
-            val payload = mutableMapOf<String, Any?>(
+            val payload = mapOfNonNull(
                 "ownerId" to uid,
                 "projectId" to safeFirestoreId(invite.projectId, "proj"),
                 "projectName" to invite.projectName.ifBlank { "مشروع" }.take(160),
@@ -468,7 +490,7 @@ class CloudSyncRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            ref.set(payload.filterValues { it != null } as Map<String, Any>).await()
+            ref.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -502,7 +524,7 @@ class CloudSyncRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                val memberPayload = mutableMapOf<String, Any?>(
+                val memberPayload = mapOfNonNull(
                     "projectId" to invite.projectId,
                     "userId" to uid,
                     "memberUids" to listOf(invite.ownerId, uid).distinct(),
@@ -513,7 +535,7 @@ class CloudSyncRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                batch.set(memberRef, memberPayload.filterValues { it != null } as Map<String, Any>)
+                batch.set(memberRef, memberPayload)
                 batch.commit().await()
             }
             Result.success(invite)

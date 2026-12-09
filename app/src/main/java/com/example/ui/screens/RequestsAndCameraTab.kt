@@ -108,6 +108,8 @@ fun RequestsAndCameraTab(
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
             pendingCamUri = uri
             takePictureLauncher.launch(uri)
+        } else {
+            viewModel.showToast("يرجى منح صلاحية الكاميرا لالتقاط صورة مختومة بالإحداثيات")
         }
     }
 
@@ -322,27 +324,32 @@ private fun stampSitePhoto(
 ): String {
     val stampTime = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
     val coordLine = if (fix.lat != 0.0) {
-        "Lat ${"%.5f".format(fix.lat)} | Lng ${"%.5f".format(fix.lng)} | E=${"%.0f".format(fix.easting)} N=${"%.0f".format(fix.northing)}"
+        "Lat ${"%.5f".format(Locale.US, fix.lat)} | Lng ${"%.5f".format(Locale.US, fix.lng)} | E=${"%.0f".format(Locale.US, fix.easting)} N=${"%.0f".format(Locale.US, fix.northing)}"
     } else "الموقع الميداني"
 
     runCatching {
         context.contentResolver.openInputStream(sourceUri)?.use { stream ->
             val src = BitmapFactory.decodeStream(stream) ?: return@runCatching
             val mutable = src.copy(Bitmap.Config.ARGB_8888, true)
-            val canvas = Canvas(mutable)
-            val barH = (mutable.height * 0.14f).coerceAtLeast(80f)
-            val bgPaint = Paint().apply { color = Color.argb(190, 15, 23, 42) }
-            canvas.drawRect(0f, mutable.height - barH, mutable.width.toFloat(), mutable.height.toFloat(), bgPaint)
+            if (mutable !== src) src.recycle()
+            try {
+                val canvas = Canvas(mutable)
+                val barH = (mutable.height * 0.14f).coerceAtLeast(80f)
+                val bgPaint = Paint().apply { color = Color.argb(190, 15, 23, 42) }
+                canvas.drawRect(0f, mutable.height - barH, mutable.width.toFloat(), mutable.height.toFloat(), bgPaint)
 
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(253, 230, 138)
-                textSize = (barH * 0.28f).coerceIn(22f, 44f)
+                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(253, 230, 138)
+                    textSize = (barH * 0.28f).coerceIn(22f, 44f)
+                }
+                canvas.drawText("$project | $stampTime", 24f, mutable.height - barH * 0.55f, textPaint)
+                canvas.drawText(coordLine, 24f, mutable.height - barH * 0.18f, textPaint)
+
+                val outFile = File(File(context.cacheDir, "site_photos").apply { mkdirs() }, "STAMPED_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(outFile).use { fos -> mutable.compress(Bitmap.CompressFormat.JPEG, 90, fos) }
+            } finally {
+                mutable.recycle()
             }
-            canvas.drawText("$project | $stampTime", 24f, mutable.height - barH * 0.55f, textPaint)
-            canvas.drawText(coordLine, 24f, mutable.height - barH * 0.18f, textPaint)
-
-            val outFile = File(File(context.cacheDir, "site_photos").apply { mkdirs() }, "STAMPED_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { fos -> mutable.compress(Bitmap.CompressFormat.JPEG, 90, fos) }
         }
     }
     return "تم ختم الصورة ($stampTime • $coordLine)"

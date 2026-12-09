@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -22,12 +23,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -132,7 +133,7 @@ fun SettingsTab(
                         Text("متصل بالسحابة: ${viewModel.actorDisplayName} (${viewModel.actorEmail})", fontWeight = FontWeight.Bold, color = Gravel2Emerald)
                     }
                     OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().testTag("sign_out_button")) {
-                        Icon(Icons.Rounded.Logout, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("تبديل الحساب / تسجيل الخروج")
                     }
@@ -392,12 +393,16 @@ fun SettingsTab(
 
                     OutlinedButton(
                         onClick = {
-                            btPermLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.BLUETOOTH_CONNECT,
-                                    Manifest.permission.BLUETOOTH_SCAN
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                btPermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                        Manifest.permission.BLUETOOTH_SCAN
+                                    )
                                 )
-                            )
+                            } else {
+                                pairedDevices = viewModel.listBluetoothDevices()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

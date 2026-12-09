@@ -11,8 +11,9 @@ Multi-project construction supervision Android platform ("متابعة التن�
 - Data & Sync: Room DB (`AppDatabase`), DataStore (`AppPreferencesStore`), `AppCheckInit`, `CloudSyncRepository`, `AutoSyncCoordinator`.
 - Services: `AiAssistantService` (`Firebase.ai` + custom API key), `GnssNmeaAdapter`, `PdfReportExporter` (A4 Landscape RTL), `WebPortalExporter` (connected live HTML portal).
 - UI: `AuthScreen` (Google + `طرق أخرى` role codes), `MainAppShell` + 5 tabs (`Dashboard`, `Map`, `Sections`, `Requests+Camera`, `Settings`).
-- CI/CD: `.github/workflows/build-android.yml` added (auto-runs unit tests, builds `SiteProgress-debug.apk` on every push, optional Release AAB/APK with secrets).
-- Verification: `EngineeringEngineTest` + `ExampleUnitTest` passed; `compile_applet` succeeded; security grep clean.
+- CI/CD: `.github/workflows/build-android.yml` hardened (read/write job split, explicit SDK 36.1/36 `--sdk_root` + 4 licenses, isolated-dir Gradle 9.3.1 wrapper bootstrap, CRLF-safe keystore decode, 3GB runner JVM cap, 3-secret guarded release build).
+- Audit & Fix Loops (1–3): Fixed `DefaultLocale`, `InlinedApi` Bluetooth permissions, `ApplySharedPref`, `NoCredentialException` handling, HTML/Firestore XSS & ID validation in `WebPortalExporter`, Arabic-only `assetIdFor` collision bug, Bitmap recycling, Gemini model fallback, Kotlin compiler warnings (`!!`, `KTLC-288`, unchecked casts, AutoMirrored icons), and `UseKtx` / `RedundantLabel`.
+- Verification: `compile_applet` succeeded; `EngineeringEngineTest` + `ExampleUnitTest` (all 8 tests) passed; Android Lint clean (`0 errors`, 0 code warnings).
 
 ## Next Step
-Ready for user review on streaming Android emulator, project creation/import, and optional HTML portal publishing.
+Ready to sync to GitHub and verify the remote Actions workflow run (or paste any remote CI log if a runner-specific secret/environment issue appears).

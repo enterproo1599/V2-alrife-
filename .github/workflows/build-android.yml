@@ -10,12 +10,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android:
     name: Build & Test Android App
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -27,25 +29,32 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK & Accept All Licenses
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
       - name: Ensure Android SDK 36 & Licenses
         shell: bash
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$(command -v sdkmanager || echo "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager")"
           mkdir -p "$SDK_DIR/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          printf "\n601085b94cd77f0b54ff86406957099ebe79c4d6\n" > "$SDK_DIR/licenses/android-gdk-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36.1" "build-tools;36.0.0" || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Prepare Debug Keystore
         shell: bash
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "Decoded debug.keystore from debug.keystore.base64"
-          elif [ ! -f debug.keystore ]; then
+          if [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+            if [ -s debug.keystore ]; then
+              echo "Decoded debug.keystore from debug.keystore.base64"
+            fi
+          fi
+          if [ ! -s debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
@@ -55,31 +64,56 @@ jobs:
       - name: Prepare Gradle Wrapper
         shell: bash
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
+          if [ ! -f ./gradlew ] || [ ! -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            TMP_WRAP=$(mktemp -d)
+            if command -v gradle >/dev/null 2>&1; then
+              (cd "$TMP_WRAP" && gradle wrapper --gradle-version 9.3.1)
+            else
+              curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o "$TMP_WRAP/gradle.zip"
+              unzip -q "$TMP_WRAP/gradle.zip" -d "$TMP_WRAP/dist"
+              (cd "$TMP_WRAP" && "$TMP_WRAP/dist/gradle-9.3.1/bin/gradle" wrapper --gradle-version 9.3.1)
+            fi
+            cp "$TMP_WRAP/gradlew" ./gradlew
+            mkdir -p ./gradle/wrapper
+            cp "$TMP_WRAP/gradle/wrapper/gradle-wrapper.jar" ./gradle/wrapper/gradle-wrapper.jar
+            rm -rf "$TMP_WRAP"
           fi
+          chmod +x ./gradlew
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Engineering & Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.EngineeringEngineTest" --tests "com.example.ExampleUnitTest" --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.EngineeringEngineTest" \
+            --tests "com.example.ExampleUnitTest" \
+            --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:assembleDebug \
+            --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2
 
-      - name: Build Signed Release AAB & APK (if signing secret exists)
+      - name: Build Signed Release AAB & APK (if signing secrets exist)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         shell: bash
         run: |
-          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${STORE_PASSWORD:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
             echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > my-upload-key.jks
-            ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+            ./gradlew :app:assembleRelease :app:bundleRelease \
+              --no-daemon --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+              -Dorg.gradle.workers.max=2
           else
-            echo "No release keystore secret configured; skipping release signing."
+            echo "Release signing secrets not fully configured; skipping release signing."
           fi
 
       - name: Prepare Upload Artifacts
@@ -101,8 +135,22 @@ jobs:
           path: dist-outputs/*
           retention-days: 30
 
-      - name: Publish GitHub Release on Tag Push
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    name: Publish GitHub Release on Tag
+    needs: build-android
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: SiteProgress-Android-Build
+          path: dist-outputs
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist-outputs/*
