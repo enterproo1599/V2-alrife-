@@ -272,17 +272,24 @@ class MainViewModel(
             val members = active?.memberUids ?: listOf(actorUid)
             val crs = active?.crsEpsg ?: "EPSG:32636"
 
-            val res = if (uri != null) {
-                val fileName = resolveFileName(context, uri)
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes == null) {
-                    _toast.value = "تعذر قراءة الملف المختار"
-                    return@launch
-                }
-                SmartFileImporter.importBytes(bytes, fileName, pid, members, actorUid, crs)
-            } else if (!sharedText.isNullOrBlank()) {
-                SmartFileImporter.importText(sharedText, "whatsapp_message.txt", pid, members, actorUid, crs)
-            } else return@launch
+            val res = try {
+                if (uri != null) {
+                    val fileName = resolveFileName(context, uri)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null) {
+                        _toast.value = "تعذر قراءة الملف المختار"
+                        return@launch
+                    }
+                    SmartFileImporter.importBytes(bytes, fileName, pid, members, actorUid, crs)
+                } else if (!sharedText.isNullOrBlank()) {
+                    SmartFileImporter.importText(sharedText, "whatsapp_message.txt", pid, members, actorUid, crs)
+                } else return@launch
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _toast.value = "تعذر تحليل الملف: ${e.localizedMessage ?: "صيغة غير صالحة"}"
+                return@launch
+            }
 
             _pendingImport.value = res
         }
@@ -354,17 +361,23 @@ class MainViewModel(
             }
             sync.saveAssets(mergedAssets)
 
+            val resolvedAssetIds = mergedAssets.associate {
+                ChainageEngine.normalizeRoadCode(it.code) to it.id
+            }
             var importedSections = 0
             val fixedSections = mutableListOf<WorkSectionRecord>()
             for (sec in preview.sections) {
                 val hash = ChainageEngine.computeDedupHash(pid, sec.companyName, sec.assetCode, sec.workItemKey, sec.fromM, sec.toM, sec.workDate)
                 val existing = sync.db.sectionDao().findByHash(pid, hash)
                 if (existing == null) {
+                    val targetAssetId = resolvedAssetIds[ChainageEngine.normalizeRoadCode(sec.assetCode)]
+                        ?: ChainageEngine.assetIdFor(sec.assetCode)
                     fixedSections.add(
                         sec.copy(
                             id = "sec_${hash.take(12)}",
                             projectId = pid,
                             memberUids = members,
+                            assetId = targetAssetId,
                             dedupHash = hash,
                             updatedBy = actorUid
                         )
@@ -555,7 +568,7 @@ class MainViewModel(
                             id = "sec_${hash.take(12)}",
                             projectId = proj.id,
                             memberUids = (proj.memberUids + actorUid).distinct(),
-                            assetId = req.assetId,
+                            assetId = req.assetId.ifBlank { ChainageEngine.assetIdFor(req.assetCode) },
                             assetCode = req.assetCode,
                             companyName = req.companyName,
                             workItemKey = req.workItemKey,

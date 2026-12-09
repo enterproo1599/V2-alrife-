@@ -15,8 +15,10 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.ByteArrayInputStream
 import java.io.StringReader
+import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.*
 
@@ -149,8 +151,19 @@ object SmartFileImporter {
 
         val dbf = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
+            isExpandEntityReferences = false
+            runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         }
-        val doc = dbf.newDocumentBuilder().parse(InputSource(StringReader(kmlText)))
+        val doc = runCatching {
+            dbf.newDocumentBuilder().parse(InputSource(StringReader(kmlText)))
+        }.getOrElse { err ->
+            return SmartImportResult(
+                detectedType = type,
+                suggestedProjectName = docName,
+                warnings = listOf("تعذر قراءة ملف KML/KMZ: ${err.localizedMessage ?: "صيغة XML غير صالحة"}")
+            )
+        }
         doc.documentElement.normalize()
 
         val docNodes = doc.getElementsByTagName("Document")
@@ -396,12 +409,12 @@ object SmartFileImporter {
     }
 
     private fun looksLikeSectionsCsv(trimmed: String): Boolean {
-        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().lowercase()
+        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().lowercase(Locale.US)
         return firstLine.contains("company") && firstLine.contains("road") && firstLine.contains("from")
     }
 
     private fun looksLikePointsCsv(trimmed: String): Boolean {
-        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().lowercase()
+        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().lowercase(Locale.US)
         return (firstLine.contains("east") || firstLine.contains("x")) &&
             (firstLine.contains("north") || firstLine.contains("y"))
     }
@@ -415,7 +428,7 @@ object SmartFileImporter {
         val lines = csvText.lines().filter { it.isNotBlank() }
         if (lines.size < 2) return SmartImportResult(DetectedFileType.CSV_SECTIONS, warnings = listOf("الملف فارغ"))
 
-        val header = lines.first().split(",").map { it.trim().lowercase() }
+        val header = lines.first().split(",").map { it.trim().lowercase(Locale.US) }
         val idxCo = header.indexOfFirst { it.contains("company") }.coerceAtLeast(0)
         val idxRoad = header.indexOfFirst { it.contains("road") || it.contains("asset") }.coerceAtLeast(1)
         val idxLayer = header.indexOfFirst { it.contains("layer") || it.contains("item") }.coerceAtLeast(2)
@@ -434,7 +447,7 @@ object SmartFileImporter {
             if (cols.size <= idxTo) continue
             val comp = ChainageEngine.normalizeCompanyName(cols.getOrElse(idxCo) { "" })
             val road = ChainageEngine.normalizeRoadCode(cols.getOrElse(idxRoad) { "" })
-            val layer = cols.getOrElse(idxLayer) { "form" }.trim().lowercase()
+            val layer = cols.getOrElse(idxLayer) { "form" }.trim().lowercase(Locale.US)
             val fromM = ChainageEngine.parseChainageToMeters(cols.getOrElse(idxFrom) { "" })
             val toM = ChainageEngine.parseChainageToMeters(cols.getOrElse(idxTo) { "" })
             val date = cols.getOrElse(idxDate) { "2026-11-01" }.trim()

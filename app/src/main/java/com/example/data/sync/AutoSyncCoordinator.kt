@@ -44,6 +44,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class SyncStatusUi(
     val isOnline: Boolean = true,
@@ -228,7 +229,7 @@ class AutoSyncCoordinator(
         }
     }
 
-    private val observedProjectStreams = mutableSetOf<String>()
+    private val observedProjectStreams = ConcurrentHashMap.newKeySet<String>()
 
     fun ensureProjectCloudMirror(projectId: String, uid: String) {
         if (projectId.isBlank() || uid.isBlank()) return
@@ -283,6 +284,7 @@ class AutoSyncCoordinator(
         drainMutex.withLock {
             val user = Firebase.auth.currentUser ?: return
             val pending = db.syncQueueDao().getAllPending()
+                .sortedWith(compareBy<SyncQueueEntity> { syncPriority(it) }.thenBy { it.createdAtMillis })
             if (pending.isEmpty()) return
 
             _syncStatus.value = _syncStatus.value.copy(isSyncing = true, lastError = null)
@@ -318,6 +320,17 @@ class AutoSyncCoordinator(
                 lastError = lastErr
             )
         }
+    }
+
+    private fun syncPriority(op: SyncQueueEntity): Int = when {
+        op.entityType == "project" -> 0
+        op.entityType == "company" -> 1
+        op.entityType == "asset" -> 2
+        op.entityType == "section" && op.action != "delete" -> 3
+        op.entityType == "request" -> 4
+        op.entityType == "survey_point" -> 5
+        op.entityType == "invite_code" -> 6
+        else -> 7
     }
 
     private suspend fun dispatchToCloud(op: SyncQueueEntity, displayName: String): Result<Unit> {

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.util.Log
 import com.example.domain.model.AssetRecord
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,9 +52,11 @@ data class GnssFixState(
 class GnssNmeaAdapter(private val context: Context) {
 
     private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var readerJob: Job? = null
     private var simJob: Job? = null
+    @Volatile
+    private var activeSocket: BluetoothSocket? = null
 
     private val _fixState = MutableStateFlow(GnssFixState())
     val fixState: StateFlow<GnssFixState> = _fixState.asStateFlow()
@@ -81,9 +85,11 @@ class GnssNmeaAdapter(private val context: Context) {
         }
 
         readerJob = scope.launch {
+            var socket: BluetoothSocket? = null
             try {
                 val device: BluetoothDevice = adapter.getRemoteDevice(macAddress)
-                val socket = device.createRfcommSocketToServiceRecord(sppUuid)
+                socket = device.createRfcommSocketToServiceRecord(sppUuid)
+                activeSocket = socket
                 adapter.cancelDiscovery()
                 socket.connect()
                 _fixState.value = _fixState.value.copy(
@@ -106,6 +112,9 @@ class GnssNmeaAdapter(private val context: Context) {
                     isConnected = false,
                     lastError = "تعذر الاتصال بجهاز GNSS: ${e.localizedMessage}"
                 )
+            } finally {
+                runCatching { socket?.close() }
+                if (activeSocket === socket) activeSocket = null
             }
         }
     }
@@ -149,6 +158,8 @@ class GnssNmeaAdapter(private val context: Context) {
     }
 
     fun stopAll() {
+        runCatching { activeSocket?.close() }
+        activeSocket = null
         readerJob?.cancel()
         readerJob = null
         simJob?.cancel()
