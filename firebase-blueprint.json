@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated engineer or contractor profile",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "activeProjectId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Multi-project supervision workspace",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "assetKind": { "type": "string", "enum": ["road", "basin", "custom"] },
+        "crsEpsg": { "type": "string" },
+        "clientName": { "type": "string" },
+        "consultantName": { "type": "string" },
+        "engineerCredit": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "workItemsJson": { "type": "string" },
+        "defaultWeightsJson": { "type": "string" },
+        "modulesJson": { "type": "string" },
+        "totalTargetLengthM": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberUids", "name", "assetKind", "crsEpsg", "createdAt", "updatedAt"]
+    },
+    "ProjectMember": {
+      "title": "ProjectMember",
+      "description": "Per-project user role & scoped company",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "role": { "type": "string", "enum": ["owner", "consultant", "site_eng", "surveyor", "contractor", "viewer"] },
+        "displayName": { "type": "string" },
+        "scopedCompanyId": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "userId", "memberUids", "role", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Project role-scoped invite access code",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "role": { "type": "string", "enum": ["consultant", "site_eng", "surveyor", "contractor", "viewer"] },
+        "scopedCompanyId": { "type": "string" },
+        "label": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "projectName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Contractor company with normalized aliases",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "canonicalName": { "type": "string" },
+        "aliasesJson": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "canonicalName", "colorHex", "createdAt", "updatedAt"]
+    },
+    "Contract": {
+      "title": "Contract",
+      "description": "Contractor contract inside a project",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "companyId": { "type": "string" },
+        "name": { "type": "string" },
+        "contractLengthM": { "type": "integer" },
+        "startDate": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "endDate": { "type": "string" },
+        "weightsOverrideJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "companyId", "name", "contractLengthM", "createdAt", "updatedAt"]
+    },
+    "ProjectAsset": {
+      "title": "ProjectAsset",
+      "description": "Road alignment, basin, or infrastructure asset",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "contractId": { "type": "string" },
+        "code": { "type": "string" },
+        "assetKind": { "type": "string" },
+        "targetLengthM": { "type": "integer" },
+        "capacityM3": { "type": "integer" },
+        "zone": { "type": "string" },
+        "geometryWgs84Json": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "code", "assetKind", "targetLengthM", "createdAt", "updatedAt"]
+    },
+    "WorkSection": {
+      "title": "WorkSection",
+      "description": "Executed or inspected interval along an asset",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "contractId": { "type": "string" },
+        "assetId": { "type": "string" },
+        "assetCode": { "type": "string" },
+        "companyName": { "type": "string" },
+        "workItemKey": { "type": "string" },
+        "fromM": { "type": "integer" },
+        "toM": { "type": "integer" },
+        "volumeOrCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["done", "needs_fix", "delivered_only", "maintenance"] },
+        "workDate": { "type": "string" },
+        "dedupHash": { "type": "string" },
+        "confidence": { "type": "string" },
+        "note": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "assetId", "assetCode", "companyName", "workItemKey", "fromM", "toM", "status", "workDate", "dedupHash", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "InspectionRequest": {
+      "title": "InspectionRequest",
+      "description": "Field inspection receipt / request with checklist and photo metadata",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "assetId": { "type": "string" },
+        "assetCode": { "type": "string" },
+        "companyName": { "type": "string" },
+        "workItemKey": { "type": "string" },
+        "fromM": { "type": "integer" },
+        "toM": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "needs_fix"] },
+        "checklistJson": { "type": "string" },
+        "notes": { "type": "string" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "photoSummary": { "type": "string" },
+        "requestedBy": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "assetId", "assetCode", "companyName", "workItemKey", "fromM", "toM", "status", "requestedBy", "createdAt", "updatedAt"]
+    },
+    "SurveyPointDoc": {
+      "title": "SurveyPointDoc",
+      "description": "Survey point from GNSS NMEA, CSV, or DXF",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "assetCode": { "type": "string" },
+        "pointNo": { "type": "string" },
+        "eastX": { "type": "number" },
+        "northY": { "type": "number" },
+        "elevZ": { "type": "number" },
+        "code": { "type": "string" },
+        "source": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "pointNo", "eastX", "northY", "elevZ", "source", "createdAt", "updatedAt"]
+    },
+    "AuditLogDoc": {
+      "title": "AuditLogDoc",
+      "description": "Immutable per-project audit trail",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberUids", "entityType", "entityId", "action", "summary", "actorUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile"
+    },
+    "/invite_codes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Role-scoped project access invite codes"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Multi-project container"
+    },
+    "/projects/{projectId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/ProjectMember" },
+      "description": "Per-project member roles"
+    },
+    "/projects/{projectId}/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Contractors inside project"
+    },
+    "/projects/{projectId}/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/Contract" },
+      "description": "Contracts inside project"
+    },
+    "/projects/{projectId}/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/ProjectAsset" },
+      "description": "Roads, basins, or assets inside project"
+    },
+    "/projects/{projectId}/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/WorkSection" },
+      "description": "Executed work intervals inside project"
+    },
+    "/projects/{projectId}/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/InspectionRequest" },
+      "description": "Inspection receipts and checklists inside project"
+    },
+    "/projects/{projectId}/survey_points/{pointId}": {
+      "schema": { "$ref": "#/entities/SurveyPointDoc" },
+      "description": "Survey points synced between app and web"
+    },
+    "/projects/{projectId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogDoc" },
+      "description": "Append-only audit log inside project"
+    }
+  }
+}

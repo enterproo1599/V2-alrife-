@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">متابعة التنفيذ</string>
+    <string name="brand_office_default">مكتب أ.د/ حسن مهدى للإستشارات الهندسية</string>
+    <string name="brand_client_default">شركة الريف المصرى للتنمية</string>
+    <string name="brand_engineer_default">تنفيذ م/ عمرو حسين عيسى</string>
+    <string name="brand_phone_default">01032258579</string>
+    <string name="sign_in_google">تسجيل الدخول بحساب Google</string>
+    <string name="sign_in_other_methods">طرق أخرى (أكواد الدخول / العمل الميداني)</string>
+    <string name="tab_dashboard">الرئيسية</string>
+    <string name="tab_map">الخريطة</string>
+    <string name="tab_assets">القطاعات</string>
+    <string name="tab_requests">الاستلامات</string>
+    <string name="tab_settings">الإعدادات</string>
+    <string name="empty_projects_title">المنصة جاهزة لاستقبال مشروعك الأول</string>
+    <string name="empty_projects_subtitle">ابدأ فارغاً بالكامل: أضف مشروعك يدوياً أو استورد ملف KMZ / DXF / CSV أو شارك ملف واتساب .txt ليتعرف التطبيق على الطرق والشركات تلقائياً.</string>
+</resources>

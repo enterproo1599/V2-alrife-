@@ -1,0 +1,426 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isOptInt(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+    function isBoundedUids(listVal) {
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 50 && listVal[0] is string;
+    }
+    function isProjectMemberExisting(projectId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+    function projectRole(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role;
+    }
+    function canWriteProjectField(projectId) {
+      return isProjectMemberExisting(projectId) &&
+        projectRole(projectId) in ['owner', 'consultant', 'site_eng', 'surveyor'];
+    }
+    function isProjectOwnerOrConsultant(projectId) {
+      return isProjectMemberExisting(projectId) &&
+        projectRole(projectId) in ['owner', 'consultant'];
+    }
+    function isProjectOwner(projectId) {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             isOptString(data, 'email', 200) &&
+             isOptString(data, 'activeProjectId', 128) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProject(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUids(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             data.assetKind in ['road', 'basin', 'custom'] &&
+             data.crsEpsg is string && data.crsEpsg.size() >= 3 && data.crsEpsg.size() <= 40 &&
+             isOptString(data, 'clientName', 160) &&
+             isOptString(data, 'consultantName', 160) &&
+             isOptString(data, 'engineerCredit', 160) &&
+             isOptString(data, 'contactPhone', 40) &&
+             isOptString(data, 'workItemsJson', 30000) &&
+             isOptString(data, 'defaultWeightsJson', 10000) &&
+             isOptString(data, 'modulesJson', 10000) &&
+             isOptInt(data, 'totalTargetLengthM') &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProjectMember(data, projectId, memberUid) {
+      return data.projectId == projectId &&
+             data.userId == memberUid &&
+             isBoundedUids(data.memberUids) &&
+             data.role in ['owner', 'consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'] &&
+             isOptString(data, 'displayName', 100) &&
+             isOptString(data, 'scopedCompanyId', 128) &&
+             isOptString(data, 'inviteCode', 40) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInviteCode(data) {
+      return data.ownerId is string && data.ownerId == request.auth.uid &&
+             isValidId(data.projectId) &&
+             data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 160 &&
+             data.role in ['consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'] &&
+             isOptString(data, 'scopedCompanyId', 128) &&
+             isOptString(data, 'label', 120) &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCompany(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             data.canonicalName is string && data.canonicalName.size() >= 1 && data.canonicalName.size() <= 120 &&
+             isOptString(data, 'aliasesJson', 4000) &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContract(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isValidId(data.companyId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.contractLengthM is int && data.contractLengthM >= 0 &&
+             isOptString(data, 'startDate', 40) &&
+             isOptInt(data, 'durationDays') &&
+             isOptString(data, 'endDate', 40) &&
+             isOptString(data, 'weightsOverrideJson', 10000) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProjectAsset(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isOptString(data, 'contractId', 128) &&
+             data.code is string && data.code.size() >= 1 && data.code.size() <= 80 &&
+             data.assetKind is string && data.assetKind.size() >= 1 && data.assetKind.size() <= 40 &&
+             data.targetLengthM is int && data.targetLengthM >= 0 &&
+             isOptInt(data, 'capacityM3') &&
+             isOptString(data, 'zone', 80) &&
+             isOptString(data, 'geometryWgs84Json', 200000) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkSection(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isOptString(data, 'contractId', 128) &&
+             isValidId(data.assetId) &&
+             data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 80 &&
+             data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+             data.workItemKey is string && data.workItemKey.size() >= 1 && data.workItemKey.size() <= 60 &&
+             data.fromM is int && data.fromM >= 0 &&
+             data.toM is int && data.toM >= data.fromM &&
+             isOptNumber(data, 'volumeOrCount') &&
+             data.status in ['done', 'needs_fix', 'delivered_only', 'maintenance'] &&
+             data.workDate is string && data.workDate.size() >= 4 && data.workDate.size() <= 40 &&
+             data.dedupHash is string && data.dedupHash.size() >= 8 && data.dedupHash.size() <= 128 &&
+             isOptString(data, 'confidence', 40) &&
+             isOptString(data, 'note', 1000) &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInspectionRequest(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isValidId(data.assetId) &&
+             data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 80 &&
+             data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+             data.workItemKey is string && data.workItemKey.size() >= 1 && data.workItemKey.size() <= 60 &&
+             data.fromM is int && data.fromM >= 0 &&
+             data.toM is int && data.toM >= data.fromM &&
+             data.status in ['pending', 'accepted', 'rejected', 'needs_fix'] &&
+             isOptString(data, 'checklistJson', 10000) &&
+             isOptString(data, 'notes', 1000) &&
+             isOptNumber(data, 'gpsLat') &&
+             isOptNumber(data, 'gpsLng') &&
+             isOptString(data, 'photoSummary', 1000) &&
+             data.requestedBy is string && data.requestedBy.size() >= 1 && data.requestedBy.size() <= 128 &&
+             isOptString(data, 'reviewedBy', 128) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSurveyPoint(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isOptString(data, 'assetCode', 80) &&
+             data.pointNo is string && data.pointNo.size() >= 1 && data.pointNo.size() <= 40 &&
+             data.eastX is number &&
+             data.northY is number &&
+             data.elevZ is number &&
+             isOptString(data, 'code', 60) &&
+             data.source is string && data.source.size() >= 1 && data.source.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60 &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 40 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000 &&
+             data.actorUid == request.auth.uid &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'activeProjectId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'activeProjectId', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /invite_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(code) &&
+                       incoming().keys().hasAll(['ownerId', 'projectId', 'projectName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'projectId', 'projectName', 'role', 'scopedCompanyId', 'label', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidInviteCode(incoming()) &&
+                       get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(code) &&
+                       isValidInviteCode(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['active', 'label', 'role', 'scopedCompanyId', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(code) && existing().ownerId == request.auth.uid;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn() && isValidId(projectId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['ownerId', 'memberUids', 'name', 'assetKind', 'crsEpsg', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'memberUids', 'name', 'assetKind', 'crsEpsg', 'clientName', 'consultantName', 'engineerCredit', 'contactPhone', 'workItemsJson', 'defaultWeightsJson', 'modulesJson', 'totalTargetLengthM', 'createdAt', 'updatedAt']) &&
+                       isValidProject(incoming());
+      allow update: if isSignedIn() && isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Owner or Consultant updating project details
+                         (isProjectOwnerOrConsultant(projectId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'assetKind', 'crsEpsg', 'clientName', 'consultantName', 'engineerCredit', 'contactPhone', 'workItemsJson', 'defaultWeightsJson', 'modulesJson', 'totalTargetLengthM', 'updatedAt'])) ||
+                         // Atomic join via invite code: adds ONLY self to memberUids and creates members/{uid} in same batch
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                          existsAfter(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)))
+                       );
+      allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'userId', 'memberUids', 'role', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'userId', 'memberUids', 'role', 'displayName', 'scopedCompanyId', 'inviteCode', 'createdAt', 'updatedAt']) &&
+                         isValidProjectMember(incoming(), projectId, memberUid) && (
+                           // Owner creating initial own owner membership atomically with project
+                           (memberUid == request.auth.uid && incoming().role == 'owner' &&
+                            getAfter(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid) ||
+                           // Owner adding a team member directly
+                           isProjectOwner(projectId) ||
+                           // Signed-in user joining self using a valid active inviteCode document
+                           (memberUid == request.auth.uid &&
+                            'inviteCode' in incoming() &&
+                            isValidId(incoming().inviteCode) &&
+                            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.active == true &&
+                            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.projectId == projectId &&
+                            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.role == incoming().role)
+                         );
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) &&
+                         isProjectOwner(projectId) &&
+                         isValidProjectMember(incoming(), projectId, memberUid) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'scopedCompanyId', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && isProjectOwner(projectId);
+      }
+
+      match /companies/{companyId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(companyId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(companyId) &&
+                         canWriteProjectField(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'canonicalName', 'colorHex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'canonicalName', 'aliasesJson', 'colorHex', 'createdAt', 'updatedAt']) &&
+                         isValidCompany(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(companyId) &&
+                         canWriteProjectField(projectId) &&
+                         isValidCompany(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['canonicalName', 'aliasesJson', 'colorHex', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(companyId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /contracts/{contractId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(contractId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(contractId) &&
+                         isProjectOwnerOrConsultant(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'companyId', 'name', 'contractLengthM', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'companyId', 'name', 'contractLengthM', 'startDate', 'durationDays', 'endDate', 'weightsOverrideJson', 'createdAt', 'updatedAt']) &&
+                         isValidContract(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(contractId) &&
+                         isProjectOwnerOrConsultant(projectId) &&
+                         isValidContract(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'name', 'contractLengthM', 'startDate', 'durationDays', 'endDate', 'weightsOverrideJson', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(contractId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /assets/{assetId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(assetId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(assetId) &&
+                         canWriteProjectField(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'code', 'assetKind', 'targetLengthM', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'createdAt', 'updatedAt']) &&
+                         isValidProjectAsset(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(assetId) &&
+                         canWriteProjectField(projectId) &&
+                         isValidProjectAsset(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(assetId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /sections/{sectionId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) &&
+                         canWriteProjectField(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().updatedBy == request.auth.uid &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'workDate', 'dedupHash', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         isValidWorkSection(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) &&
+                         canWriteProjectField(projectId) &&
+                         isValidWorkSection(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedBy == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'memberUids', 'updatedBy', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /requests/{requestId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(requestId) &&
+                         isProjectMemberExisting(projectId) &&
+                         projectRole(projectId) in ['owner', 'consultant', 'site_eng', 'surveyor', 'contractor'] &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().requestedBy == request.auth.uid &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'requestedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'requestedBy', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+                         isValidInspectionRequest(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(requestId) &&
+                         isValidInspectionRequest(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().requestedBy == existing().requestedBy &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteProjectField(projectId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'reviewedBy', 'memberUids', 'updatedAt'])) ||
+                           (existing().requestedBy == request.auth.uid && existing().status == 'pending' &&
+                            incoming().status == 'pending' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'gpsLat', 'gpsLng', 'photoSummary', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /survey_points/{pointId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(pointId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(pointId) &&
+                         canWriteProjectField(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'pointNo', 'eastX', 'northY', 'elevZ', 'source', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'assetCode', 'pointNo', 'eastX', 'northY', 'elevZ', 'code', 'source', 'createdAt', 'updatedAt']) &&
+                         isValidSurveyPoint(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(pointId) &&
+                         canWriteProjectField(projectId) &&
+                         isValidSurveyPoint(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['assetCode', 'pointNo', 'eastX', 'northY', 'elevZ', 'code', 'source', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(pointId) && canWriteProjectField(projectId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(logId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                         isProjectMemberExisting(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'entityType', 'entityId', 'action', 'summary', 'actorUid', 'createdAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'entityType', 'entityId', 'action', 'summary', 'actorUid', 'createdAt']) &&
+                         isValidAuditLog(incoming(), projectId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}
