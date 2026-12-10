@@ -184,9 +184,6 @@ class AutoSyncCoordinator(
                     pendingOps = pending,
                     blockedOps = blocked
                 )
-                if (online && user != null && pending > 0 && autoSyncEnabledCache) {
-                    triggerBackgroundDrain()
-                }
             }
         }
     }

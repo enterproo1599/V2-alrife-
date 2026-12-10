@@ -211,6 +211,7 @@ private fun RootNavigationGate(
     val performSignOut: () -> Unit = {
         scope.launch {
             withContext(NonCancellable) {
+                sync?.stopAndClear()
                 runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
                 prefsStore.clearCachedMembership()
                 prefsStore.setOfflineSession(false, "", ProjectRole.VIEWER.key, "")
