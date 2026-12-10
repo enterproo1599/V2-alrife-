@@ -4,9 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,28 +43,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.ChainageEngine
 import com.example.domain.model.RequestStatus
-import com.example.ui.theme.CalligraphicBrandSeal
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.DeepSlate
-import com.example.ui.theme.Gravel1Amber
-import com.example.ui.theme.Gravel2Emerald
-import com.example.ui.theme.MidnightSlate
-import com.example.ui.theme.RejectedCrimson
-import com.example.ui.theme.SoftGold
-import com.example.ui.theme.SubgradeBlue
+import com.example.ui.theme.SiteProgressThemeTokens
 import com.example.ui.viewmodel.MainUiState
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardTab(
     state: MainUiState,
@@ -70,31 +69,27 @@ fun DashboardTab(
     onGoToMap: () -> Unit
 ) {
     val digitPref = state.settings.digitPreference
+    val scheme = MaterialTheme.colorScheme
+    val brand = SiteProgressThemeTokens.colors
+    val fontScale = LocalDensity.current.fontScale
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val isCompactOrLargeFont = maxWidth < 430.dp || fontScale >= 1.2f
+
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 860.dp)
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .testTag("dashboard_list"),
+            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                CalligraphicBrandSeal(
-                    title = state.settings.officeName,
-                    subtitle = "${state.settings.clientName} • ${state.settings.engineerCredit}",
-                    badgeTag = state.activeProject?.crsEpsg ?: "منصة متعددة المشاريع",
-                    darkMode = false
-                )
-            }
-
             if (state.activeProject == null) {
-                // Clean empty-first workspace matching user prompt ("مش عايز قوالب عايز التطبيق فاضى وانا املاه")
-                item {
+                item(key = "empty_workspace") {
                     Card(
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = DeepSlate),
-                        border = BorderStroke(1.5.dp, ChampagneGold),
+                        colors = CardDefaults.cardColors(containerColor = brand.heroContainer),
+                        border = BorderStroke(if (brand.isHighContrast) 2.dp else 1.5.dp, brand.gold),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
@@ -104,7 +99,7 @@ fun DashboardTab(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(180.dp)
+                                    .height(172.dp)
                                     .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                             )
                             Column(
@@ -114,36 +109,55 @@ fun DashboardTab(
                             ) {
                                 Text(
                                     text = "مساحة العمل جاهزة ومزامنة",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = SoftGold,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brand.onHeroContainer,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "التطبيق يبدأ فارغاً بالكامل بدون أي قوالب جاهزة. أنشئ مشروعك الأول يدوياً أو استورد ملف KMZ / KML / DXF / CSV / رسالة واتساب وسيقوم النظام بالتعرف التلقائي على الطرق والشركات والقطاعات ومزامنتها مع الموقع فوراً.",
+                                    text = "التطبيق يبدأ فارغاً بالكامل بدون أي قوالب جاهزة. أنشئ مشروعك الأول يدوياً أو استورد ملف KMZ / KML / DXF / CSV / رسالة واتساب وسيقوم النظام بالتعرف التلقائي على الطرق والشركات والقطاعات ومزامنتها فوراً.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFCBD5E1),
+                                    color = brand.heroSecondaryText,
                                     textAlign = TextAlign.Center
                                 )
                                 Button(
                                     onClick = onCreateProject,
-                                    colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = DeepSlate),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = scheme.primary,
+                                        contentColor = scheme.onPrimary
+                                    ),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("empty_create_project_button")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("empty_create_project_button")
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("إنشاء مشروع جديد", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "إنشاء مشروع جديد",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = onImportFile,
-                                    border = BorderStroke(1.dp, ChampagneGold),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftGold),
+                                    border = BorderStroke(1.dp, brand.gold),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("empty_import_file_button")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("empty_import_file_button")
                                 ) {
                                     Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("استيراد ملف (KMZ / DXF / WhatsApp TXT)")
+                                    Text(
+                                        "استيراد ملف (KMZ / DXF / WhatsApp TXT)",
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -154,41 +168,71 @@ fun DashboardTab(
                 val totalKm = state.assets.sumOf { it.targetLengthM }.coerceAtLeast(proj.totalTargetLengthM) / 1000.0
                 val pendingReq = state.requests.count { it.status == RequestStatus.PENDING.key }
 
-                item {
+                item(key = "hero_summary") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = DeepSlate),
-                        border = BorderStroke(1.2.dp, ChampagneGold),
+                        colors = CardDefaults.cardColors(containerColor = brand.heroContainer),
+                        border = BorderStroke(if (brand.isHighContrast) 2.dp else 1.2.dp, brand.gold),
                         shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_hero_card")
                     ) {
-                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("نسبة التنفيذ الكلية الموزونة", color = Color(0xFFCBD5E1))
+                                Column(
+                                    modifier = Modifier.weight(1f, fill = false).widthIn(min = 160.dp)
+                                ) {
+                                    Text(
+                                        text = proj.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brand.onHeroContainer,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "نسبة التنفيذ الكلية الموزونة",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = brand.heroSecondaryText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         text = ChainageEngine.formatDigits("%.2f%%".format(Locale.US, state.overallWeightedPercent), digitPref),
                                         style = MaterialTheme.typography.displayMedium,
-                                        color = SoftGold
+                                        color = brand.onHeroContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Surface(
-                                    color = ChampagneGold.copy(alpha = 0.16f),
+                                    color = brand.heroChipBg,
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, ChampagneGold)
+                                    border = BorderStroke(1.dp, brand.gold)
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("إجمالي الشبكة", style = MaterialTheme.typography.labelLarge, color = SoftGold)
+                                        Text(
+                                            text = "إجمالي الشبكة • ${proj.crsEpsg}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = brand.warmAmber,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             text = ChainageEngine.formatDigits("%.2f كم".format(Locale.US, totalKm), digitPref),
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = scheme.onSurface,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -196,78 +240,156 @@ fun DashboardTab(
 
                             LinearProgressIndicator(
                                 progress = { (state.overallWeightedPercent / 100.0).toFloat().coerceIn(0f, 1f) },
-                                color = ChampagneGold,
-                                trackColor = MidnightSlate,
-                                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(5.dp))
+                                color = brand.gold,
+                                trackColor = brand.heroChipBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(9.dp)
+                                    .clip(RoundedCornerShape(5.dp))
                             )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                KpiMiniChip("الأصول/الطرق", ChainageEngine.formatDigits(state.assets.size.toString(), digitPref), Modifier.weight(1f))
-                                KpiMiniChip("القطاعات", ChainageEngine.formatDigits(state.sections.size.toString(), digitPref), Modifier.weight(1f))
-                                KpiMiniChip("طلبات معلقة", ChainageEngine.formatDigits(pendingReq.toString(), digitPref), Modifier.weight(1f))
-                                KpiMiniChip("تداخلات", ChainageEngine.formatDigits(state.overlaps.size.toString(), digitPref), Modifier.weight(1f))
+                            val kpis = listOf(
+                                "الأصول/الطرق" to ChainageEngine.formatDigits(state.assets.size.toString(), digitPref),
+                                "القطاعات" to ChainageEngine.formatDigits(state.sections.size.toString(), digitPref),
+                                "طلبات معلقة" to ChainageEngine.formatDigits(pendingReq.toString(), digitPref),
+                                "تداخلات" to ChainageEngine.formatDigits(state.overlaps.size.toString(), digitPref)
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dashboard_kpi_grid")
+                            ) {
+                                if (isCompactOrLargeFont) {
+                                    kpis.chunked(2).forEach { pair ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            pair.forEach { (label, value) ->
+                                                KpiMiniChip(label, value, Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        kpis.forEach { (label, value) ->
+                                            KpiMiniChip(label, value, Modifier.weight(1f))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 if (state.overlaps.isNotEmpty()) {
-                    item {
+                    item(key = "overlap_alert") {
                         Card(
                             onClick = onGoToSections,
-                            colors = CardDefaults.cardColors(containerColor = RejectedCrimson.copy(alpha = 0.12f)),
-                            border = BorderStroke(1.dp, RejectedCrimson),
-                            modifier = Modifier.fillMaxWidth()
+                            colors = CardDefaults.cardColors(containerColor = brand.rejectedCrimson.copy(alpha = 0.12f)),
+                            border = BorderStroke(1.dp, brand.rejectedCrimson),
+                            modifier = Modifier.fillMaxWidth().testTag("dashboard_overlap_banner")
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = RejectedCrimson)
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = brand.rejectedCrimson)
                                 Text(
-                                    "تنبيه هندسي: تم رصد ${state.overlaps.size} تداخل في المحطات. اضغط هنا لحلها بلمسة واحدة.",
-                                    color = RejectedCrimson,
-                                    fontWeight = FontWeight.Bold
+                                    text = "تنبيه هندسي: تم رصد ${ChainageEngine.formatDigits(state.overlaps.size.toString(), digitPref)} تداخل في المحطات. اضغط هنا لحلها بلمسة واحدة.",
+                                    color = brand.rejectedCrimson,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
                 }
 
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = onGoToMap,
-                            modifier = Modifier.weight(1f).height(48.dp)
+                item(key = "quick_actions") {
+                    if (isCompactOrLargeFont) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("dashboard_actions_container")
                         ) {
-                            Icon(Icons.Rounded.Map, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("فتح الخريطة الحية")
+                            OutlinedButton(
+                                onClick = onGoToMap,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("dashboard_open_map_button")
+                            ) {
+                                Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("فتح الخريطة الحية", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (state.modules.aiEnabled) {
+                                Button(
+                                    onClick = onOpenAi,
+                                    colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("dashboard_open_ai_button")
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("اسأل الذكاء الصناعي", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
-                        Button(
-                            onClick = onOpenAi,
-                            colors = ButtonDefaults.buttonColors(containerColor = DeepSlate, contentColor = SoftGold),
-                            modifier = Modifier.weight(1f).height(48.dp)
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("dashboard_actions_container")
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("اسأل الذكاء الصناعي")
+                            OutlinedButton(
+                                onClick = onGoToMap,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("dashboard_open_map_button")
+                            ) {
+                                Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("فتح الخريطة الحية", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (state.modules.aiEnabled) {
+                                Button(
+                                    onClick = onOpenAi,
+                                    colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("dashboard_open_ai_button")
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("اسأل الذكاء الصناعي", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
 
-                item {
+                item(key = "companies_header") {
                     Text(
-                        "الموقف التنفيذي حسب الشركات (${state.companySummaries.size})",
-                        style = MaterialTheme.typography.titleLarge
+                        text = "الموقف التنفيذي حسب الشركات (${ChainageEngine.formatDigits(state.companySummaries.size.toString(), digitPref)})",
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                items(state.companySummaries) { co ->
+                items(state.companySummaries, key = { it.companyName }) { co ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                        border = BorderStroke(1.dp, scheme.outline),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -277,27 +399,59 @@ fun DashboardTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.Route, contentDescription = null, tint = SubgradeBlue)
-                                    Text(co.companyName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Route, contentDescription = null, tint = brand.subgradeBlue)
+                                    Text(
+                                        text = co.companyName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = ChainageEngine.formatDigits("%.2f%%".format(Locale.US, co.weightedPercent), digitPref),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Gravel2Emerald
+                                    color = brand.gravel2Emerald,
+                                    maxLines = 1
                                 )
                             }
                             LinearProgressIndicator(
                                 progress = { (co.weightedPercent / 100.0).toFloat().coerceIn(0f, 1f) },
-                                color = Gravel1Amber,
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                color = brand.gravel1Amber,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                             )
-                            val summaryText = state.workItems.take(4).joinToString("  •  ") { item ->
-                                val m = co.coveredByWorkItemMeters[item.key] ?: 0L
-                                "${item.labelAr.substringBefore(" (")}: ${ChainageEngine.formatDigits("${m}م", digitPref)}"
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                state.workItems.take(4).forEach { item ->
+                                    val m = co.coveredByWorkItemMeters[item.key] ?: 0L
+                                    Surface(
+                                        color = scheme.surfaceVariant,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.labelAr.substringBefore(" (")}: ${ChainageEngine.formatDigits("${m}م", digitPref)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
-                            Text(summaryText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -308,17 +462,33 @@ fun DashboardTab(
 
 @Composable
 private fun KpiMiniChip(label: String, value: String, modifier: Modifier = Modifier) {
+    val brand = SiteProgressThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
     Surface(
-        color = MidnightSlate,
+        color = brand.heroChipBg,
         shape = RoundedCornerShape(10.dp),
+        border = if (brand.isHighContrast) BorderStroke(1.dp, scheme.outline) else null,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, fontWeight = FontWeight.Bold, color = SoftGold)
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFCBD5E1), maxLines = 1)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = brand.onHeroContainer,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = brand.heroSecondaryText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

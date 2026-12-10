@@ -5,6 +5,7 @@ import com.example.domain.model.AssetRecord
 import com.example.domain.model.ChainageEngine
 import com.example.domain.model.GeoPoint
 import com.example.domain.model.InspectionRequestRecord
+import com.example.domain.model.MapOverlayRecord
 import com.example.domain.model.SectionStatus
 import com.example.domain.model.SurveyPointRecord
 import com.example.domain.model.WorkSectionRecord
@@ -40,6 +41,9 @@ data class SmartImportResult(
     val sections: List<WorkSectionRecord> = emptyList(),
     val requests: List<InspectionRequestRecord> = emptyList(),
     val surveyPoints: List<SurveyPointRecord> = emptyList(),
+    val overlays: List<MapOverlayRecord> = emptyList(),
+    val embeddedImages: Map<String, ByteArray> = emptyMap(),
+    val unsupportedOverlayCount: Int = 0,
     val warnings: List<String> = emptyList()
 )
 
@@ -122,12 +126,23 @@ object SmartFileImporter {
         crsEpsg: String
     ): SmartImportResult {
         val utmZone = GeoCoordinateConverter.parseUtmZoneFromEpsg(crsEpsg)
+        val richOut = RichKmzOverlayParser.parseKmzBytes(bytes, projectId, crsEpsg)
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 if (entry.name.endsWith(".kml", ignoreCase = true)) {
                     val kmlText = zis.readBytes().toString(Charsets.UTF_8)
-                    return parseKmlText(kmlText, fileNameHint, projectId, memberUids, actorUid, utmZone, DetectedFileType.KMZ)
+                    val base = parseKmlText(kmlText, fileNameHint, projectId, memberUids, actorUid, utmZone, DetectedFileType.KMZ)
+                    val combinedWarnings = (base.warnings + richOut.warnings).distinct()
+                    val filteredWarnings = if (base.assets.isEmpty() && richOut.overlays.isNotEmpty()) {
+                        combinedWarnings.filterNot { it.contains("لم يتم العثور على مسارات خطوط") }
+                    } else combinedWarnings
+                    return base.copy(
+                        overlays = richOut.overlays,
+                        embeddedImages = richOut.embeddedImages,
+                        unsupportedOverlayCount = richOut.unsupportedCount,
+                        warnings = filteredWarnings
+                    )
                 }
                 entry = zis.nextEntry
             }
@@ -265,13 +280,26 @@ object SmartFileImporter {
             )
         }
 
+        val richKml = if (type == DetectedFileType.KML) {
+            RichKmzOverlayParser.parseKmlText(kmlText, projectId, utmZone)
+        } else RichKmzParseOutput()
+
+        val warningsList = buildList {
+            if (assetRecords.isEmpty() && richKml.overlays.isEmpty()) {
+                add("لم يتم العثور على مسارات خطوط LineString في الملف")
+            }
+            addAll(richKml.warnings)
+        }
+
         return SmartImportResult(
             detectedType = type,
             suggestedProjectName = docName,
             assets = assetRecords,
             companies = companies.toList(),
             sections = sections,
-            warnings = if (assetRecords.isEmpty()) listOf("لم يتم العثور على مسارات خطوط LineString في الملف") else emptyList()
+            overlays = richKml.overlays,
+            unsupportedOverlayCount = richKml.unsupportedCount,
+            warnings = warningsList
         )
     }
 

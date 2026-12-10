@@ -1,11 +1,11 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,9 +33,11 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -78,7 +80,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -88,15 +89,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.AssetKind
 import com.example.domain.model.ChainageEngine
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.DeepSlate
-import com.example.ui.theme.Gravel2Emerald
-import com.example.ui.theme.LuxuryLetterAEmblem
-import com.example.ui.theme.MidnightSlate
-import com.example.ui.theme.SoftGold
-import com.example.ui.theme.SyncAmber
-import com.example.ui.theme.SyncGreen
-import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.SiteProgressThemeTokens
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.VectorLetterALogo
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
 import java.util.Locale
@@ -106,7 +101,7 @@ enum class AppTab(val label: String, val icon: ImageVector, val testTag: String)
     MAP("الخريطة", Icons.Rounded.Map, "tab_map"),
     SECTIONS("القطاعات", Icons.Rounded.Layers, "tab_sections"),
     REQUESTS("الاستلامات", Icons.Rounded.AssignmentTurnedIn, "tab_requests"),
-    SETTINGS("الإعدادات", Icons.Rounded.Settings, "tab_settings")
+    SETTINGS("المزيد", Icons.Rounded.Settings, "tab_settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,10 +113,15 @@ fun MainAppShell(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val brand = SiteProgressThemeTokens.colors
+    val systemIsDark = isSystemInDarkTheme()
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var isMapFullscreen by rememberSaveable { mutableStateOf(false) }
     var showProjectSwitcher by remember { mutableStateOf(false) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var showAiSheet by remember { mutableStateOf(false) }
+    var showConsultantChat by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -147,34 +147,41 @@ fun MainAppShell(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
+                if (!isMapFullscreen || AppTab.entries[selectedTabIndex] != AppTab.MAP) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = DeepSlate,
-                        titleContentColor = SoftGold
+                        containerColor = brand.topBarContainer,
+                        titleContentColor = brand.onTopBarContainer
                     ),
                     navigationIcon = {
                         Box(modifier = Modifier.padding(start = 10.dp)) {
-                            LuxuryLetterAEmblem(size = 38.dp)
+                            VectorLetterALogo(size = 38.dp, animated = false)
                         }
                     },
                     title = {
                         Column(
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .clickable { showProjectSwitcher = true }
+                                .padding(end = 4.dp)
                                 .testTag("project_switcher_button")
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
                                     text = state.activeProject?.name ?: state.settings.appTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = SoftGold
+                                    color = brand.onTopBarContainer,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Icon(
                                     Icons.Rounded.SwapHoriz,
                                     contentDescription = "تبديل المشروع",
-                                    tint = WarmAmber,
+                                    tint = brand.warmAmber,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -212,27 +219,43 @@ fun MainAppShell(
                     actions = {
                         IconButton(
                             onClick = {
-                                filePickerLauncher.launch(arrayOf("*/*"))
+                                val currentlyDark = when (state.settings.themeMode) {
+                                    ThemeMode.DARK -> true
+                                    ThemeMode.LIGHT, ThemeMode.HIGH_CONTRAST -> false
+                                    ThemeMode.SYSTEM -> systemIsDark
+                                }
+                                viewModel.setThemeMode(if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK)
                             },
+                            modifier = Modifier.testTag("top_theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (brand.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "تبديل المظهر فاتح / داكن",
+                                tint = brand.onTopBarContainer
+                            )
+                        }
+                        IconButton(
+                            onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
                             modifier = Modifier.testTag("top_import_file_button")
                         ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = "استيراد ملف", tint = SoftGold)
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "استيراد ملف", tint = brand.onTopBarContainer)
                         }
                         IconButton(
                             onClick = { showNewProjectDialog = true },
                             modifier = Modifier.testTag("top_new_project_button")
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "مشروع جديد", tint = ChampagneGold)
+                            Icon(Icons.Rounded.Add, contentDescription = "مشروع جديد", tint = brand.gold)
                         }
                     }
                 )
+                }
             },
             floatingActionButton = {
-                if (state.modules.aiEnabled) {
+                if (state.modules.aiEnabled && (!isMapFullscreen || AppTab.entries[selectedTabIndex] != AppTab.MAP)) {
                     FloatingActionButton(
                         onClick = { showAiSheet = true },
-                        containerColor = DeepSlate,
-                        contentColor = SoftGold,
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary,
                         shape = CircleShape,
                         modifier = Modifier.testTag("ai_assistant_fab")
                     ) {
@@ -241,8 +264,8 @@ fun MainAppShell(
                 }
             },
             bottomBar = {
-                if (!isExpanded) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                if (!isExpanded && (!isMapFullscreen || AppTab.entries[selectedTabIndex] != AppTab.MAP)) {
+                    NavigationBar(containerColor = scheme.surface) {
                         AppTab.entries.forEachIndexed { idx, tab ->
                             NavigationBarItem(
                                 selected = selectedTabIndex == idx,
@@ -261,10 +284,10 @@ fun MainAppShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isExpanded) {
+                if (isExpanded && (!isMapFullscreen || AppTab.entries[selectedTabIndex] != AppTab.MAP)) {
                     NavigationRail(
-                        containerColor = DeepSlate,
-                        contentColor = SoftGold,
+                        containerColor = scheme.surface,
+                        contentColor = scheme.onSurface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         AppTab.entries.forEachIndexed { idx, tab ->
@@ -292,6 +315,12 @@ fun MainAppShell(
                         AppTab.MAP -> MapTab(
                             state = state,
                             viewModel = viewModel,
+                            isFullscreen = isMapFullscreen,
+                            onToggleFullscreen = { isMapFullscreen = it },
+                            onNavigateToSections = {
+                                isMapFullscreen = false
+                                selectedTabIndex = AppTab.SECTIONS.ordinal
+                            },
                             onCreateProject = { showNewProjectDialog = true }
                         )
                         AppTab.SECTIONS -> AssetsAndSectionsTab(
@@ -305,13 +334,43 @@ fun MainAppShell(
                             viewModel = viewModel,
                             onCreateProject = { showNewProjectDialog = true }
                         )
-                        AppTab.SETTINGS -> SettingsTab(
+                        AppTab.SETTINGS -> MoreTab(
                             state = state,
                             viewModel = viewModel,
+                            onNavigateToChat = { showConsultantChat = true },
+                            onOpenAi = { showAiSheet = true },
                             onSignOut = onSignOutOrSwitchAccount,
                             onLinkGoogle = onRequestGoogleLink
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (showConsultantChat) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showConsultantChat = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    TopAppBar(
+                        title = { Text("محادثة الاستشاريين والفريق الهندسي") },
+                        navigationIcon = {
+                            TextButton(onClick = { showConsultantChat = false }) {
+                                Text("إغلاق / رجوع")
+                            }
+                        }
+                    )
+                    ConsultantChatScreen(
+                        state = state,
+                        viewModel = viewModel,
+                        onCreateProject = { showNewProjectDialog = true }
+                    )
                 }
             }
         }
@@ -337,7 +396,7 @@ fun MainAppShell(
             hasActiveProject = state.activeProject != null,
             onDismiss = { viewModel.dismissImportPreview() },
             onConfirm = { newName ->
-                viewModel.commitImportPreview(newName)
+                viewModel.commitImportPreview(context, newName)
             }
         )
     }
@@ -356,17 +415,20 @@ fun MainAppShell(
 @Composable
 private fun SyncStatusPill(state: MainUiState) {
     val s = state.syncStatus
+    val brand = SiteProgressThemeTokens.colors
+    val syncTone = if (brand.isHighContrast) brand.onTopBarContainer else brand.onTopBarContainer.copy(alpha = 0.85f)
     val (color, icon, txt) = when {
-        !s.isCloudLinked -> Triple(WarmAmber, Icons.Rounded.CloudOff, "عمل محلي (اربط Google للمزامنة)")
-        s.isSyncing -> Triple(SyncAmber, Icons.Rounded.CloudSync, "جاري المزامنة تلقائياً...")
-        !s.isOnline -> Triple(SyncAmber, Icons.Rounded.CloudOff, "أوفلاين • محفوظ محلياً (${s.pendingOps})")
-        s.pendingOps > 0 -> Triple(SyncAmber, Icons.Rounded.CloudSync, "معلق للمزامنة (${s.pendingOps})")
-        else -> Triple(SyncGreen, Icons.Rounded.CloudDone, "مزامن مع السحابة والموقع")
+        !s.isCloudLinked -> Triple(brand.warmAmber, Icons.Rounded.CloudOff, "عمل محلي (اربط Google للمزامنة)")
+        s.isSyncing -> Triple(brand.syncAmber, Icons.Rounded.CloudSync, "جاري المزامنة تلقائياً...")
+        s.blockedOps > 0 -> Triple(MaterialTheme.colorScheme.error, Icons.Rounded.CloudOff, "خطأ صلاحيات (${s.blockedOps})")
+        !s.isOnline -> Triple(brand.syncAmber, Icons.Rounded.CloudOff, "أوفلاين • محفوظ محلياً (${s.pendingOps})")
+        s.pendingOps > 0 -> Triple(brand.syncAmber, Icons.Rounded.CloudSync, "معلق للمزامنة (${s.pendingOps})")
+        else -> Triple(brand.syncGreen, Icons.Rounded.CloudDone, "مزامن مع السحابة والموقع")
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
-        Text(text = txt, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFE2E8F0))
+        Text(text = txt, style = MaterialTheme.typography.bodyMedium, color = syncTone, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -376,6 +438,8 @@ private fun NewProjectWizardDialog(
     onCreate: (String, AssetKind, String, Double) -> Unit,
     onCreateFromFile: () -> Unit
 ) {
+    val brand = SiteProgressThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
     var name by remember { mutableStateOf("") }
     var selectedKind by remember { mutableStateOf(AssetKind.ROAD) }
     var crsEpsg by remember { mutableStateOf("EPSG:32636") }
@@ -388,7 +452,7 @@ private fun NewProjectWizardDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedButton(
                     onClick = onCreateFromFile,
-                    border = BorderStroke(1.dp, ChampagneGold),
+                    border = BorderStroke(1.dp, brand.gold),
                     modifier = Modifier.fillMaxWidth().testTag("wizard_import_file_button")
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null)
@@ -411,11 +475,12 @@ private fun NewProjectWizardDialog(
                         OutlinedButton(
                             onClick = { selectedKind = kind },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (active) ChampagneGold.copy(alpha = 0.2f) else Color.Transparent
+                                containerColor = if (active) scheme.primaryContainer else scheme.surface,
+                                contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurface
                             ),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(kind.arabicLabel, maxLines = 1)
+                            Text(kind.arabicLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -483,6 +548,9 @@ private fun SmartImportPreviewDialog(
                 Text("• القطاعات المستلمة المستخرجة: ${preview.sections.size}")
                 Text("• طلبات الفحص: ${preview.requests.size}")
                 Text("• نقاط المساحة: ${preview.surveyPoints.size}")
+                if (preview.overlays.isNotEmpty()) {
+                    Text("• طبقات الخريطة (KMZ/KML): ${preview.overlays.size}")
+                }
                 preview.warnings.forEach { w ->
                     Text("⚠️ $w", color = MaterialTheme.colorScheme.error)
                 }
@@ -511,7 +579,10 @@ private fun AiAssistantModalSheet(
     onApplyProposal: (com.example.domain.model.AiActionProposal) -> Unit,
     onDismissProposal: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val brand = SiteProgressThemeTokens.colors
     var input by remember { mutableStateOf("") }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -520,27 +591,26 @@ private fun AiAssistantModalSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ChampagneGold)
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = brand.gold)
                 Column {
                     Text("المساعد الهندسي الذكي", style = MaterialTheme.typography.titleLarge)
                     Text(
                         if (state.settings.useCustomApiKey) "يعمل بمفتاح Gemini API المخصص" else "يعمل بالذكاء السحابي المدمج (Gemini AI Logic)",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Quick engineering suggestions
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { input = "لخص لي نسب التنفيذ وأعلى شركة حالياً" },
                     modifier = Modifier.weight(1f)
-                ) { Text("ملخص التنفيذ", maxLines = 1) }
+                ) { Text("ملخص التنفيذ", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 OutlinedButton(
                     onClick = { input = "ضيف قطاع فرمة على SR10 من 0+500 لـ 1+200 لشركة الخليج" },
                     modifier = Modifier.weight(1f)
-                ) { Text("أمر إضافة قطاع", maxLines = 1) }
+                ) { Text("أمر إضافة قطاع", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
 
             Column(
@@ -553,12 +623,13 @@ private fun AiAssistantModalSheet(
                 if (state.aiMessages.isEmpty()) {
                     Text(
                         "اسألني عن أي طريق أو شركة أو طلب، أو اطلب مني مباشرة إضافة قطاع جديد بالمشروع!",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant
                     )
                 }
                 state.aiMessages.forEach { (sender, msg) ->
+                    val isUser = sender == "أنت"
                     Surface(
-                        color = if (sender == "أنت") DeepSlate else MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (isUser) scheme.primaryContainer else scheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -566,11 +637,11 @@ private fun AiAssistantModalSheet(
                             Text(
                                 sender,
                                 fontWeight = FontWeight.Bold,
-                                color = if (sender == "أنت") ChampagneGold else MaterialTheme.colorScheme.primary
+                                color = if (isUser) scheme.onPrimaryContainer else scheme.primary
                             )
                             Text(
                                 msg,
-                                color = if (sender == "أنت") Color.White else MaterialTheme.colorScheme.onSurface
+                                color = if (isUser) scheme.onPrimaryContainer else scheme.onSurface
                             )
                         }
                     }
@@ -582,18 +653,18 @@ private fun AiAssistantModalSheet(
                     }
                 }
                 state.aiError?.let { err ->
-                    Text("❌ $err", color = MaterialTheme.colorScheme.error)
+                    Text("❌ $err", color = scheme.error)
                 }
             }
 
             state.aiProposal?.let { prop ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Gravel2Emerald.copy(alpha = 0.12f)),
-                    border = BorderStroke(1.dp, Gravel2Emerald),
+                    colors = CardDefaults.cardColors(containerColor = brand.gravel2Emerald.copy(alpha = 0.12f)),
+                    border = BorderStroke(1.dp, brand.gravel2Emerald),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("إجراء مقترح جاهز للتنفيذ (${prop.actionType})", fontWeight = FontWeight.Bold, color = Gravel2Emerald)
+                        Text("إجراء مقترح جاهز للتنفيذ (${prop.actionType})", fontWeight = FontWeight.Bold, color = brand.gravel2Emerald)
                         Text("الطريق: ${prop.assetCode} | الشركة: ${prop.companyName} | البند: ${prop.workItemKey}")
                         Text("المحطات: ${ChainageEngine.formatMetersToChainage(prop.fromM.toLong())} → ${ChainageEngine.formatMetersToChainage(prop.toM.toLong())}")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -626,7 +697,7 @@ private fun AiAssistantModalSheet(
                     },
                     modifier = Modifier.size(48.dp).testTag("ai_send_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = ChampagneGold)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = brand.gold)
                 }
             }
             Spacer(Modifier.height(14.dp))

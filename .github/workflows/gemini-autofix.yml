@@ -1,11 +1,6 @@
 name: Autonomous Gemini CI Autofix
 
 on:
-  workflow_run:
-    workflows:
-      - "Build Android APK"
-    types:
-      - completed
   workflow_dispatch:
     inputs:
       target_branch:
@@ -18,18 +13,14 @@ permissions:
   actions: read
 
 concurrency:
-  group: gemini-autofix-${{ github.event.workflow_run.head_branch || github.ref_name }}
+  group: gemini-autofix-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   autofix-loop:
     name: Gemini Auto-Fix & Verify Loop
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'failure' &&
-       github.event.workflow_run.event != 'pull_request' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch'
 
     env:
       MAX_ATTEMPTS: "5"
@@ -41,9 +32,7 @@ jobs:
         id: branch
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            TARGET="${{ github.event.workflow_run.head_branch }}"
-          elif [ -n "${{ inputs.target_branch }}" ]; then
+          if [ -n "${{ inputs.target_branch }}" ]; then
             TARGET="${{ inputs.target_branch }}"
           else
             TARGET="${{ github.ref_name }}"

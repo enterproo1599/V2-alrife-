@@ -45,19 +45,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ChainageEngine
+import com.example.domain.model.DualStageHandoverEngine
 import com.example.domain.model.SectionStatus
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.DeepSlate
-import com.example.ui.theme.Gravel1Amber
-import com.example.ui.theme.Gravel2Emerald
-import com.example.ui.theme.RejectedCrimson
-import com.example.ui.theme.SubgradeBlue
+import com.example.ui.components.KmzPlacemarkSelectorRow
+import com.example.ui.theme.SiteProgressThemeTokens
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.OverlapResolutionMode
@@ -72,6 +69,8 @@ fun AssetsAndSectionsTab(
 ) {
     val context = LocalContext.current
     val digitPref = state.settings.digitPreference
+    val scheme = MaterialTheme.colorScheme
+    val brand = SiteProgressThemeTokens.colors
     var showAddSectionDialog by remember { mutableStateOf(false) }
     var showWhatsAppPasteDialog by remember { mutableStateOf(false) }
     var showAddPointDialog by remember { mutableStateOf(false) }
@@ -86,8 +85,8 @@ fun AssetsAndSectionsTab(
         ) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                    border = BorderStroke(1.dp, scheme.outline),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,12 +96,12 @@ fun AssetsAndSectionsTab(
                                 onClick = {
                                     if (state.activeProject == null) onCreateProject() else showAddSectionDialog = true
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = DeepSlate, contentColor = ChampagneGold),
+                                colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("add_section_button")
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("قطاع جديد", maxLines = 1)
+                                Text("قطاع جديد", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = { showWhatsAppPasteDialog = true },
@@ -110,7 +109,7 @@ fun AssetsAndSectionsTab(
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("لصق واتساب", maxLines = 1)
+                                Text("لصق واتساب", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -120,7 +119,7 @@ fun AssetsAndSectionsTab(
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("استيراد KMZ / DXF / TXT", maxLines = 1)
+                                Text("استيراد KMZ / DXF / TXT", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -130,7 +129,7 @@ fun AssetsAndSectionsTab(
                             ) {
                                 Icon(Icons.Rounded.Place, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("نقطة مساحة", maxLines = 1)
+                                Text("نقطة مساحة", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -139,19 +138,24 @@ fun AssetsAndSectionsTab(
 
             if (state.overlaps.isNotEmpty()) {
                 item {
-                    Text("تداخلات تحتاج قرار مهندس (${state.overlaps.size})", style = MaterialTheme.typography.titleMedium, color = RejectedCrimson, fontWeight = FontWeight.Bold)
+                    Text(
+                        "تداخلات تحتاج قرار مهندس (${state.overlaps.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = brand.rejectedCrimson,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 items(state.overlaps.take(8)) { conflict ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = RejectedCrimson.copy(alpha = 0.08f)),
-                        border = BorderStroke(1.dp, RejectedCrimson),
+                        colors = CardDefaults.cardColors(containerColor = brand.rejectedCrimson.copy(alpha = 0.08f)),
+                        border = BorderStroke(1.dp, brand.rejectedCrimson),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 "${conflict.assetCode} | ${conflict.companyName} | ${conflict.workItemKey} (تداخل ${ChainageEngine.formatDigits(conflict.overlapMeters.toString(), digitPref)} م)",
                                 fontWeight = FontWeight.Bold,
-                                color = RejectedCrimson
+                                color = brand.rejectedCrimson
                             )
                             Text(
                                 "أ: ${ChainageEngine.formatMetersToChainage(conflict.sectionA.fromM, digitPref)}→${ChainageEngine.formatMetersToChainage(conflict.sectionA.toM, digitPref)}   " +
@@ -182,7 +186,7 @@ fun AssetsAndSectionsTab(
             if (state.sections.isEmpty()) {
                 item {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = scheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -195,14 +199,18 @@ fun AssetsAndSectionsTab(
             } else {
                 items(state.sections.take(80), key = { it.id }) { sec ->
                     val badgeColor = when (sec.workItemKey) {
-                        "form" -> SubgradeBlue
-                        "g1" -> Gravel1Amber
-                        "g2" -> Gravel2Emerald
-                        else -> ChampagneGold
+                        "form" -> brand.subgradeBlue
+                        "g1" -> brand.gravel1Amber
+                        "g2" -> brand.gravel2Emerald
+                        else -> brand.gold
                     }
+                    val linkedOverlay = sec.kmzPlacemarkId?.let { pmId ->
+                        state.mapOverlays.firstOrNull { it.placemarkId.equals(pmId, ignoreCase = true) }
+                    } ?: DualStageHandoverEngine.findMatchingOverlay(sec.assetCode, state.mapOverlays)
+
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                        border = BorderStroke(1.dp, scheme.outline),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -222,12 +230,20 @@ fun AssetsAndSectionsTab(
                                     "من ${ChainageEngine.formatMetersToChainage(sec.fromM, digitPref)} إلى ${ChainageEngine.formatMetersToChainage(sec.toM, digitPref)} (${ChainageEngine.formatDigits((sec.toM - sec.fromM).toString(), digitPref)} م) • ${SectionStatus.fromKey(sec.status).arabicLabel}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                                if (linkedOverlay != null || !sec.kmzPlacemarkId.isNullOrBlank()) {
+                                    Text(
+                                        "مرتبط بـ KMZ: ${linkedOverlay?.name ?: sec.kmzPlacemarkId}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = brand.gold,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 if (!sec.note.isNullOrBlank()) {
-                                    Text("ملاحظة: ${sec.note}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("ملاحظة: ${sec.note}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                                 }
                             }
                             IconButton(onClick = { viewModel.deleteSection(sec) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "حذف", tint = RejectedCrimson.copy(alpha = 0.7f))
+                                Icon(Icons.Rounded.Delete, contentDescription = "حذف", tint = brand.rejectedCrimson)
                             }
                         }
                     }
@@ -240,8 +256,8 @@ fun AssetsAndSectionsTab(
                 }
                 items(state.surveyPoints.take(30), key = { it.id }) { pt ->
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = scheme.surface,
+                        border = BorderStroke(1.dp, scheme.outline),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -265,6 +281,7 @@ fun AssetsAndSectionsTab(
         var fromCh by remember { mutableStateOf("0+000") }
         var toCh by remember { mutableStateOf("0+500") }
         var note by remember { mutableStateOf("") }
+        var selectedPlacemarkId by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showAddSectionDialog = false },
@@ -278,13 +295,18 @@ fun AssetsAndSectionsTab(
                         OutlinedTextField(value = fromCh, onValueChange = { fromCh = it }, label = { Text("من محطة") }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = toCh, onValueChange = { toCh = it }, label = { Text("إلى محطة") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
+                    KmzPlacemarkSelectorRow(
+                        overlays = state.mapOverlays,
+                        selectedPlacemarkId = selectedPlacemarkId,
+                        onSelect = { selectedPlacemarkId = it }
+                    )
                     OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("ملاحظات الاستشاري") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.addOrUpdateSection(road, company, workItemKey, fromCh, toCh, SectionStatus.DONE, note)
+                        viewModel.addOrUpdateSection(road, company, workItemKey, fromCh, toCh, SectionStatus.DONE, note, selectedPlacemarkId)
                         showAddSectionDialog = false
                     }
                 ) { Text("حفظ ومزامنة") }

@@ -3,13 +3,20 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.domain.model.AssetRecord
+import com.example.domain.model.AttachmentRecord
 import com.example.domain.model.AuditLogRecord
+import com.example.domain.model.ChatMessageRecord
 import com.example.domain.model.CompanyRecord
+import com.example.domain.model.GeoPoint
 import com.example.domain.model.InspectionRequestRecord
 import com.example.domain.model.InviteCodeRecord
+import com.example.domain.model.MapOverlayRecord
 import com.example.domain.model.ProjectRecord
 import com.example.domain.model.SurveyPointRecord
 import com.example.domain.model.WorkSectionRecord
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 @Entity(tableName = "projects")
 data class ProjectEntity(
@@ -48,12 +55,14 @@ data class AssetEntity(
     val projectId: String,
     val memberUidsJson: String,
     val contractId: String?,
+    val companyId: String? = null,
     val code: String,
     val assetKind: String,
     val targetLengthM: Long,
     val capacityM3: Long?,
     val zone: String?,
     val geometryWgs84Json: String,
+    val kmzPlacemarkId: String? = null,
     val updatedAtMillis: Long
 )
 
@@ -63,6 +72,7 @@ data class WorkSectionEntity(
     val projectId: String,
     val memberUidsJson: String,
     val contractId: String?,
+    val companyId: String? = null,
     val assetId: String,
     val assetCode: String,
     val companyName: String,
@@ -75,6 +85,7 @@ data class WorkSectionEntity(
     val dedupHash: String,
     val confidence: String?,
     val note: String?,
+    val kmzPlacemarkId: String? = null,
     val updatedBy: String,
     val updatedAtMillis: Long
 )
@@ -84,6 +95,7 @@ data class InspectionRequestEntity(
     @PrimaryKey val id: String,
     val projectId: String,
     val memberUidsJson: String,
+    val companyId: String? = null,
     val assetId: String,
     val assetCode: String,
     val companyName: String,
@@ -91,6 +103,10 @@ data class InspectionRequestEntity(
     val fromM: Long,
     val toM: Long,
     val status: String,
+    val visualStatus: String = "pending",
+    val elevationStatus: String = "pending",
+    val elevationPass: Boolean? = null,
+    val kmzPlacemarkId: String? = null,
     val checklistJson: String?,
     val notes: String?,
     val gpsLat: Double?,
@@ -146,7 +162,7 @@ data class AuditLogEntity(
 data class SyncQueueEntity(
     @PrimaryKey val opKey: String, // e.g., "section:sec_123"
     val projectId: String,
-    val entityType: String, // project | company | asset | section | request | survey_point | invite_code | audit_log
+    val entityType: String, // project | company | asset | section | request | survey_point | invite_code | audit_log | attachment
     val entityId: String,
     val action: String, // upsert | delete
     val payloadJson: String,
@@ -154,10 +170,73 @@ data class SyncQueueEntity(
     val retryCount: Int = 0,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val lastAttemptMillis: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val status: String = "PENDING" // PENDING | BLOCKED
+)
+
+@Entity(tableName = "map_overlays")
+data class MapOverlayEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val placemarkId: String,
+    val name: String,
+    val geometryType: String,
+    val outerRingJson: String,
+    val holesJson: String,
+    val strokeColorArgb: Long,
+    val fillColorArgb: Long,
+    val strokeWidthPx: Float,
+    val groundImagePath: String?,
+    val north: Double?,
+    val south: Double?,
+    val east: Double?,
+    val west: Double?,
+    val description: String?,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "attachments")
+data class AttachmentEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val memberUidsJson: String,
+    val companyId: String?,
+    val parentType: String,
+    val parentId: String,
+    val localPath: String,
+    val remoteUrl: String?,
+    val sha256: String,
+    val gpsLat: Double?,
+    val gpsLng: Double?,
+    val uploaded: Boolean,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "chat_messages")
+data class ChatMessageEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val memberUidsJson: String,
+    val senderUid: String,
+    val senderName: String,
+    val senderRole: String,
+    val text: String,
+    val imageLocalPath: String?,
+    val imageRemoteUrl: String?,
+    val audioLocalPath: String?,
+    val audioRemoteUrl: String?,
+    val audioDurationSec: Int,
+    val uploaded: Boolean,
+    val createdAtMillis: Long
 )
 
 object LocalEntityMappers {
+    private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+    private val geoListType = Types.newParameterizedType(List::class.java, GeoPoint::class.java)
+    private val geoAdapter = moshi.adapter<List<GeoPoint>>(geoListType)
+    private val holesType = Types.newParameterizedType(List::class.java, geoListType)
+    private val holesAdapter = moshi.adapter<List<List<GeoPoint>>>(holesType)
+
     fun splitUids(raw: String): List<String> =
         raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
@@ -224,12 +303,14 @@ object LocalEntityMappers {
         projectId = projectId,
         memberUids = splitUids(memberUidsJson),
         contractId = contractId,
+        companyId = companyId,
         code = code,
         assetKind = assetKind,
         targetLengthM = targetLengthM,
         capacityM3 = capacityM3,
         zone = zone,
-        geometryWgs84Json = geometryWgs84Json
+        geometryWgs84Json = geometryWgs84Json,
+        kmzPlacemarkId = kmzPlacemarkId
     )
 
     fun AssetRecord.toEntity(now: Long = System.currentTimeMillis()): AssetEntity = AssetEntity(
@@ -237,12 +318,14 @@ object LocalEntityMappers {
         projectId = projectId,
         memberUidsJson = joinUids(memberUids),
         contractId = contractId,
+        companyId = companyId,
         code = code,
         assetKind = assetKind,
         targetLengthM = targetLengthM,
         capacityM3 = capacityM3,
         zone = zone,
         geometryWgs84Json = geometryWgs84Json,
+        kmzPlacemarkId = kmzPlacemarkId,
         updatedAtMillis = updatedAt?.toDate()?.time ?: now
     )
 
@@ -251,6 +334,7 @@ object LocalEntityMappers {
         projectId = projectId,
         memberUids = splitUids(memberUidsJson),
         contractId = contractId,
+        companyId = companyId,
         assetId = assetId,
         assetCode = assetCode,
         companyName = companyName,
@@ -263,6 +347,7 @@ object LocalEntityMappers {
         dedupHash = dedupHash,
         confidence = confidence,
         note = note,
+        kmzPlacemarkId = kmzPlacemarkId,
         updatedBy = updatedBy
     )
 
@@ -271,6 +356,7 @@ object LocalEntityMappers {
         projectId = projectId,
         memberUidsJson = joinUids(memberUids),
         contractId = contractId,
+        companyId = companyId,
         assetId = assetId,
         assetCode = assetCode,
         companyName = companyName,
@@ -283,6 +369,7 @@ object LocalEntityMappers {
         dedupHash = dedupHash,
         confidence = confidence,
         note = note,
+        kmzPlacemarkId = kmzPlacemarkId,
         updatedBy = updatedBy,
         updatedAtMillis = updatedAt?.toDate()?.time ?: now
     )
@@ -291,6 +378,7 @@ object LocalEntityMappers {
         id = id,
         projectId = projectId,
         memberUids = splitUids(memberUidsJson),
+        companyId = companyId,
         assetId = assetId,
         assetCode = assetCode,
         companyName = companyName,
@@ -298,6 +386,10 @@ object LocalEntityMappers {
         fromM = fromM,
         toM = toM,
         status = status,
+        visualStatus = visualStatus,
+        elevationStatus = elevationStatus,
+        elevationPass = elevationPass,
+        kmzPlacemarkId = kmzPlacemarkId,
         checklistJson = checklistJson,
         notes = notes,
         gpsLat = gpsLat,
@@ -311,6 +403,7 @@ object LocalEntityMappers {
         id = id,
         projectId = projectId,
         memberUidsJson = joinUids(memberUids),
+        companyId = companyId,
         assetId = assetId,
         assetCode = assetCode,
         companyName = companyName,
@@ -318,6 +411,10 @@ object LocalEntityMappers {
         fromM = fromM,
         toM = toM,
         status = status,
+        visualStatus = visualStatus,
+        elevationStatus = elevationStatus,
+        elevationPass = elevationPass,
+        kmzPlacemarkId = kmzPlacemarkId,
         checklistJson = checklistJson,
         notes = notes,
         gpsLat = gpsLat,
@@ -399,5 +496,110 @@ object LocalEntityMappers {
         summary = summary,
         actorUid = actorUid,
         createdAtMillis = createdAt?.toDate()?.time ?: now
+    )
+
+    fun MapOverlayEntity.toDomain(): MapOverlayRecord = MapOverlayRecord(
+        id = id,
+        projectId = projectId,
+        placemarkId = placemarkId,
+        name = name,
+        geometryType = geometryType,
+        outerRing = runCatching { geoAdapter.fromJson(outerRingJson).orEmpty() }.getOrDefault(emptyList()),
+        holes = runCatching { holesAdapter.fromJson(holesJson).orEmpty() }.getOrDefault(emptyList()),
+        strokeColorArgb = strokeColorArgb,
+        fillColorArgb = fillColorArgb,
+        strokeWidthPx = strokeWidthPx,
+        groundImagePath = groundImagePath,
+        north = north,
+        south = south,
+        east = east,
+        west = west,
+        description = description
+    )
+
+    fun MapOverlayRecord.toEntity(now: Long = System.currentTimeMillis()): MapOverlayEntity = MapOverlayEntity(
+        id = id,
+        projectId = projectId,
+        placemarkId = placemarkId,
+        name = name,
+        geometryType = geometryType,
+        outerRingJson = geoAdapter.toJson(outerRing),
+        holesJson = holesAdapter.toJson(holes),
+        strokeColorArgb = strokeColorArgb,
+        fillColorArgb = fillColorArgb,
+        strokeWidthPx = strokeWidthPx,
+        groundImagePath = groundImagePath,
+        north = north,
+        south = south,
+        east = east,
+        west = west,
+        description = description,
+        updatedAtMillis = now
+    )
+
+    fun AttachmentEntity.toDomain(): AttachmentRecord = AttachmentRecord(
+        id = id,
+        projectId = projectId,
+        memberUids = splitUids(memberUidsJson),
+        companyId = companyId,
+        parentType = parentType,
+        parentId = parentId,
+        localPath = localPath,
+        remoteUrl = remoteUrl,
+        sha256 = sha256,
+        gpsLat = gpsLat,
+        gpsLng = gpsLng,
+        uploaded = uploaded,
+        createdAtMillis = createdAtMillis
+    )
+
+    fun AttachmentRecord.toEntity(): AttachmentEntity = AttachmentEntity(
+        id = id,
+        projectId = projectId,
+        memberUidsJson = joinUids(memberUids),
+        companyId = companyId,
+        parentType = parentType,
+        parentId = parentId,
+        localPath = localPath,
+        remoteUrl = remoteUrl,
+        sha256 = sha256,
+        gpsLat = gpsLat,
+        gpsLng = gpsLng,
+        uploaded = uploaded,
+        createdAtMillis = createdAtMillis
+    )
+
+    fun ChatMessageEntity.toDomain(): ChatMessageRecord = ChatMessageRecord(
+        id = id,
+        projectId = projectId,
+        memberUids = splitUids(memberUidsJson),
+        senderUid = senderUid,
+        senderName = senderName,
+        senderRole = senderRole,
+        text = text,
+        imageLocalPath = imageLocalPath,
+        imageRemoteUrl = imageRemoteUrl,
+        audioLocalPath = audioLocalPath,
+        audioRemoteUrl = audioRemoteUrl,
+        audioDurationSec = audioDurationSec,
+        uploaded = uploaded,
+        createdAtMillis = createdAtMillis
+    )
+
+    fun ChatMessageRecord.toEntity(): ChatMessageEntity = ChatMessageEntity(
+        id = id,
+        projectId = projectId,
+        memberUidsJson = joinUids(memberUids),
+        senderUid = senderUid,
+        senderName = senderName,
+        senderRole = senderRole,
+        text = text,
+        imageLocalPath = imageLocalPath,
+        imageRemoteUrl = imageRemoteUrl,
+        audioLocalPath = audioLocalPath,
+        audioRemoteUrl = audioRemoteUrl,
+        audioDurationSec = audioDurationSec,
+        uploaded = uploaded,
+        createdAtMillis = createdAtMillis
     )
 }

@@ -45,7 +45,7 @@
         "projectId": { "type": "string" },
         "userId": { "type": "string" },
         "memberUids": { "type": "array" },
-        "role": { "type": "string", "enum": ["owner", "consultant", "site_eng", "surveyor", "contractor", "viewer"] },
+        "role": { "type": "string", "enum": ["owner", "owner_engineer", "consultant", "site_eng", "surveyor", "contractor", "viewer"] },
         "displayName": { "type": "string" },
         "scopedCompanyId": { "type": "string" },
         "inviteCode": { "type": "string" },
@@ -62,7 +62,7 @@
         "ownerId": { "type": "string" },
         "projectId": { "type": "string" },
         "projectName": { "type": "string" },
-        "role": { "type": "string", "enum": ["consultant", "site_eng", "surveyor", "contractor", "viewer"] },
+        "role": { "type": "string", "enum": ["owner_engineer", "consultant", "site_eng", "surveyor", "contractor", "viewer"] },
         "scopedCompanyId": { "type": "string" },
         "label": { "type": "string" },
         "active": { "type": "boolean" },
@@ -113,12 +113,14 @@
         "projectId": { "type": "string" },
         "memberUids": { "type": "array" },
         "contractId": { "type": "string" },
+        "companyId": { "type": "string" },
         "code": { "type": "string" },
         "assetKind": { "type": "string" },
         "targetLengthM": { "type": "integer" },
         "capacityM3": { "type": "integer" },
         "zone": { "type": "string" },
         "geometryWgs84Json": { "type": "string" },
+        "kmzPlacemarkId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -132,6 +134,7 @@
         "projectId": { "type": "string" },
         "memberUids": { "type": "array" },
         "contractId": { "type": "string" },
+        "companyId": { "type": "string" },
         "assetId": { "type": "string" },
         "assetCode": { "type": "string" },
         "companyName": { "type": "string" },
@@ -144,6 +147,7 @@
         "dedupHash": { "type": "string" },
         "confidence": { "type": "string" },
         "note": { "type": "string" },
+        "kmzPlacemarkId": { "type": "string" },
         "updatedBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -152,11 +156,12 @@
     },
     "InspectionRequest": {
       "title": "InspectionRequest",
-      "description": "Field inspection receipt / request with checklist and photo metadata",
+      "description": "Field inspection receipt / request with dual-stage handover and photo metadata",
       "type": "object",
       "properties": {
         "projectId": { "type": "string" },
         "memberUids": { "type": "array" },
+        "companyId": { "type": "string" },
         "assetId": { "type": "string" },
         "assetCode": { "type": "string" },
         "companyName": { "type": "string" },
@@ -164,6 +169,10 @@
         "fromM": { "type": "integer" },
         "toM": { "type": "integer" },
         "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "needs_fix"] },
+        "visualStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "elevationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "elevationPass": { "type": "boolean" },
+        "kmzPlacemarkId": { "type": "string" },
         "checklistJson": { "type": "string" },
         "notes": { "type": "string" },
         "gpsLat": { "type": "number" },
@@ -175,6 +184,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["projectId", "memberUids", "assetId", "assetCode", "companyName", "workItemKey", "fromM", "toM", "status", "requestedBy", "createdAt", "updatedAt"]
+    },
+    "Attachment": {
+      "title": "Attachment",
+      "description": "EXIF-GPS & SHA-256 stamped photo evidence linked to request, section, or chat",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "companyId": { "type": "string" },
+        "parentType": { "type": "string", "enum": ["request", "section", "chat"] },
+        "parentId": { "type": "string" },
+        "localPath": { "type": "string" },
+        "remoteUrl": { "type": "string" },
+        "sha256": { "type": "string" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "uploaded": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" }
+      },
+      "required": ["projectId", "memberUids", "parentType", "parentId", "sha256", "uploaded", "createdAtMillis"]
     },
     "SurveyPointDoc": {
       "title": "SurveyPointDoc",
@@ -210,12 +239,36 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["projectId", "memberUids", "entityType", "entityId", "action", "summary", "actorUid", "createdAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Pending user access request awaiting Admin/Owner approval",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "requestedRole": { "type": "string", "enum": ["owner_engineer", "consultant", "site_eng", "surveyor", "contractor", "viewer"] },
+        "requestedCompanyName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "approvedProjectId": { "type": "string" },
+        "assignedRole": { "type": "string" },
+        "assignedCompanyId": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "requestedRole", "requestedCompanyName", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user profile"
+    },
+    "/access_requests/{userId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "User access requests for project membership approval"
     },
     "/invite_codes/{code}": {
       "schema": { "$ref": "#/entities/InviteCode" },
@@ -248,6 +301,10 @@
     "/projects/{projectId}/requests/{requestId}": {
       "schema": { "$ref": "#/entities/InspectionRequest" },
       "description": "Inspection receipts and checklists inside project"
+    },
+    "/projects/{projectId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/Attachment" },
+      "description": "Stamped field photo attachments with SHA-256 and EXIF-GPS metadata"
     },
     "/projects/{projectId}/survey_points/{pointId}": {
       "schema": { "$ref": "#/entities/SurveyPointDoc" },

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="shared_exports" path="exports/" />
+    <cache-path name="shared_reports" path="reports/" />
     <files-path name="field_photos" path="photos/" />
+    <files-path name="site_photos" path="site_photos/" />
 </paths>

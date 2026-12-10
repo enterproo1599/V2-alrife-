@@ -211,3 +211,197 @@ test("Atomic project creation + member isolation + invite code join verification
   });
   await assertFails(fakeJoin.commit());
 });
+
+test("Contractor company isolation, survey_points block, Super Admin bypass, and access_requests", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const contractorUid = "contractor_1";
+  const contractorDb = testEnv.authenticatedContext(contractorUid).firestore();
+  const outsiderDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const superAdminDb = testEnv
+    .authenticatedContext("super_admin_uid", {
+      email: "amerhussine9@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // Alice creates project
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.collection("projects").doc("proj_iso"), {
+    ownerId: ALICE_UID,
+    memberUids: [ALICE_UID, contractorUid],
+    name: "مشروع العزل",
+    assetKind: "road",
+    crsEpsg: "EPSG:32636",
+    createdAt: now,
+    updatedAt: now,
+  });
+  batch.set(
+    aliceDb.collection("projects").doc("proj_iso").collection("members").doc(ALICE_UID),
+    {
+      projectId: "proj_iso",
+      userId: ALICE_UID,
+      memberUids: [ALICE_UID],
+      role: "owner",
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
+  batch.set(
+    aliceDb.collection("projects").doc("proj_iso").collection("members").doc(contractorUid),
+    {
+      projectId: "proj_iso",
+      userId: contractorUid,
+      memberUids: [ALICE_UID, contractorUid],
+      role: "contractor",
+      scopedCompanyId: "co_A",
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
+  await assertSucceeds(batch.commit());
+
+  // Two companies' sections + survey point
+  await assertSucceeds(
+    aliceDb.collection("projects").doc("proj_iso").collection("sections").doc("sec_a").set({
+      projectId: "proj_iso",
+      memberUids: [ALICE_UID, contractorUid],
+      companyId: "co_A",
+      assetId: "asset_1",
+      assetCode: "MR1",
+      companyName: "شركة أ",
+      workItemKey: "form",
+      fromM: 0,
+      toM: 200,
+      status: "done",
+      workDate: "2026-07-22",
+      dedupHash: "hash_sec_a_01",
+      updatedBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("projects").doc("proj_iso").collection("sections").doc("sec_b").set({
+      projectId: "proj_iso",
+      memberUids: [ALICE_UID, contractorUid],
+      companyId: "co_B",
+      assetId: "asset_2",
+      assetCode: "MR2",
+      companyName: "شركة ب",
+      workItemKey: "form",
+      fromM: 0,
+      toM: 200,
+      status: "done",
+      workDate: "2026-07-22",
+      dedupHash: "hash_sec_b_02",
+      updatedBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("projects").doc("proj_iso").collection("survey_points").doc("pt_1").set({
+      projectId: "proj_iso",
+      memberUids: [ALICE_UID, contractorUid],
+      pointNo: "P1",
+      eastX: 300000.0,
+      northY: 3100000.0,
+      elevZ: 120.5,
+      source: "csv",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Contractor reads only co_A, cannot read co_B, cannot read survey_points
+  await assertSucceeds(
+    contractorDb.collection("projects").doc("proj_iso").collection("sections").where("companyId", "==", "co_A").get()
+  );
+  await assertFails(
+    contractorDb.collection("projects").doc("proj_iso").collection("sections").doc("sec_b").get()
+  );
+  await assertFails(
+    contractorDb.collection("projects").doc("proj_iso").collection("survey_points").doc("pt_1").get()
+  );
+
+  // Contractor can create request for co_A only, denied for co_B
+  await assertSucceeds(
+    contractorDb.collection("projects").doc("proj_iso").collection("requests").doc("req_a").set({
+      projectId: "proj_iso",
+      memberUids: [ALICE_UID, contractorUid],
+      companyId: "co_A",
+      assetId: "asset_1",
+      assetCode: "MR1",
+      companyName: "شركة أ",
+      workItemKey: "form",
+      fromM: 0,
+      toM: 100,
+      status: "pending",
+      requestedBy: contractorUid,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    contractorDb.collection("projects").doc("proj_iso").collection("requests").doc("req_b").set({
+      projectId: "proj_iso",
+      memberUids: [ALICE_UID, contractorUid],
+      companyId: "co_B",
+      assetId: "asset_2",
+      assetCode: "MR2",
+      companyName: "شركة ب",
+      workItemKey: "form",
+      fromM: 0,
+      toM: 100,
+      status: "pending",
+      requestedBy: contractorUid,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Outsider creates access request; Super Admin reads & approves
+  await assertSucceeds(
+    outsiderDb.collection("access_requests").doc(EVE_UID).set({
+      userId: EVE_UID,
+      email: "eve@example.com",
+      displayName: "م/ حواء",
+      requestedRole: "site_eng",
+      requestedCompanyName: "",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(superAdminDb.collection("access_requests").where("status", "==", "pending").get());
+  await assertSucceeds(superAdminDb.collection("projects").get());
+  await assertFails(outsiderDb.collection("access_requests").get());
+
+  const approveBatch = superAdminDb.batch();
+  approveBatch.update(superAdminDb.collection("projects").doc("proj_iso"), {
+    memberUids: [ALICE_UID, contractorUid, EVE_UID],
+    updatedAt: new Date(Date.now() - 1000),
+  });
+  approveBatch.set(
+    superAdminDb.collection("projects").doc("proj_iso").collection("members").doc(EVE_UID),
+    {
+      projectId: "proj_iso",
+      userId: EVE_UID,
+      memberUids: [ALICE_UID, EVE_UID],
+      role: "site_eng",
+      displayName: "م/ حواء",
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    }
+  );
+  approveBatch.update(superAdminDb.collection("access_requests").doc(EVE_UID), {
+    status: "approved",
+    approvedProjectId: "proj_iso",
+    assignedRole: "site_eng",
+    reviewedBy: "super_admin_uid",
+    updatedAt: new Date(Date.now() - 1000),
+  });
+  await assertSucceeds(approveBatch.commit());
+});
+

@@ -143,4 +143,53 @@ object GeoCoordinateConverter {
         out.add(interpolate(hi))
         return out
     }
+
+    fun nearestChainageOnPolylines(
+        lat: Double,
+        lng: Double,
+        roads: Map<String, List<GeoPoint>>
+    ): Pair<String, Long>? {
+        var bestRoad: String? = null
+        var bestStationM = 0L
+        var bestDistM = Double.MAX_VALUE
+
+        for ((code, pts) in roads) {
+            if (pts.size < 2) continue
+            var cumM = 0.0
+            for (i in 0 until pts.size - 1) {
+                val a = pts[i]
+                val b = pts[i + 1]
+                val segLen = haversineMeters(a.lat, a.lng, b.lat, b.lng)
+                if (segLen < 1e-3) {
+                    val d = haversineMeters(lat, lng, a.lat, a.lng)
+                    if (d < bestDistM) {
+                        bestDistM = d
+                        bestRoad = code
+                        bestStationM = cumM.roundToLong()
+                    }
+                    continue
+                }
+                val cosLat = cos(Math.toRadians(a.lat)).coerceAtLeast(0.1)
+                val ax = a.lng * cosLat
+                val ay = a.lat
+                val bx = b.lng * cosLat
+                val by = b.lat
+                val px = lng * cosLat
+                val py = lat
+                val dx = bx - ax
+                val dy = by - ay
+                val t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).coerceIn(0.0, 1.0)
+                val projLat = a.lat + t * (b.lat - a.lat)
+                val projLng = a.lng + t * (b.lng - a.lng)
+                val dist = haversineMeters(lat, lng, projLat, projLng)
+                if (dist < bestDistM) {
+                    bestDistM = dist
+                    bestRoad = code
+                    bestStationM = (cumM + t * segLen).roundToLong()
+                }
+                cumM += segLen
+            }
+        }
+        return bestRoad?.let { it to bestStationM }
+    }
 }

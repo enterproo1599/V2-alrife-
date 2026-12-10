@@ -3,12 +3,12 @@ package com.example.ui.auth
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,19 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -42,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,14 +61,11 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.data.local.AppUserSettings
-import com.example.domain.model.ProjectRole
+import com.example.domain.model.BrandConstants
+import com.example.domain.security.InviteCodeAttemptLimiter
 import com.example.ui.theme.CalligraphicBrandSeal
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.DeepSlate
-import com.example.ui.theme.LuxuryLetterAEmblem
-import com.example.ui.theme.MidnightSlate
-import com.example.ui.theme.SoftGold
-import com.example.ui.theme.WarmAmber
+import com.example.ui.theme.SiteProgressThemeTokens
+import com.example.ui.theme.VectorLetterALogo
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -78,42 +74,74 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 private const val AUTH_TAG = "AuthScreen"
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     settings: AppUserSettings,
-    onGoogleAuthSuccess: () -> Unit,
-    onOfflineWorkspaceEnter: (userName: String, roleKey: String, code: String) -> Unit
+    limiter: InviteCodeAttemptLimiter = remember { InviteCodeAttemptLimiter() },
+    onToggleQuickTheme: () -> Unit = {},
+    onGoogleAuthSuccess: (pendingCode: String?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showOtherMethodsSheet by remember { mutableStateOf(false) }
+    var showCodeEntry by remember { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
+    var lockoutRemainingSec by remember { mutableIntStateOf(limiter.remainingLockoutSeconds()) }
 
-    // Silent auto sign-in check on startup
+    val scheme = MaterialTheme.colorScheme
+    val brand = SiteProgressThemeTokens.colors
+
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(context, credentialManager, scope, onGoogleAuthSuccess)
+        attemptAutoSignIn(context, credentialManager, scope) {
+            onGoogleAuthSuccess(null)
+        }
+    }
+
+    LaunchedEffect(lockoutRemainingSec) {
+        if (lockoutRemainingSec > 0) {
+            delay(1000L)
+            lockoutRemainingSec = limiter.remainingLockoutSeconds()
+        }
+    }
+
+    val bgBrush = if (brand.isDark) {
+        Brush.verticalGradient(listOf(brand.deepSlate, brand.midnightSlate, brand.abyssSlate))
+    } else {
+        Brush.verticalGradient(listOf(scheme.background, scheme.surface, scheme.background))
     }
 
     Scaffold { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(listOf(DeepSlate, MidnightSlate, Color(0xFF0A101E)))
-                )
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
+                .background(bgBrush)
+                .padding(innerPadding)
         ) {
+            IconButton(
+                onClick = onToggleQuickTheme,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .testTag("auth_theme_toggle_button")
+            ) {
+                Icon(
+                    imageVector = if (brand.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = "تبديل المظهر فاتح / داكن",
+                    tint = scheme.primary
+                )
+            }
+
             Column(
                 modifier = Modifier
+                    .align(Alignment.Center)
                     .widthIn(max = 540.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
@@ -121,37 +149,30 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                LuxuryLetterAEmblem(size = 86.dp)
+                VectorLetterALogo(size = 86.dp, animated = false)
 
                 Text(
                     text = settings.appTitle,
-                    style = MaterialTheme.typography.displayMedium,
-                    color = SoftGold,
+                    style = MaterialTheme.typography.displayLarge,
+                    color = brand.onHeroContainer,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "نظام الإشراف الهندسي ومتابعة المشاريع الحية",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFCBD5E1),
+                    text = settings.clientName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = brand.warmAmber,
                     textAlign = TextAlign.Center
                 )
 
                 CalligraphicBrandSeal(
                     title = settings.officeName,
-                    subtitle = "الاستشاري المشرف",
-                    badgeTag = "مكتب هندسي",
-                    darkMode = true
-                )
-                CalligraphicBrandSeal(
-                    title = settings.clientName,
-                    subtitle = settings.engineerCredit,
-                    badgeTag = "الجهة والمنفذ",
-                    darkMode = true
+                    subtitle = "${BrandConstants.CREATED_BY_LABEL} • ${settings.engineerCredit} • ${settings.contactPhone}",
+                    badgeTag = "الاستشاري والمنفذ"
                 )
 
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MidnightSlate.copy(alpha = 0.92f)),
-                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f)),
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                    border = BorderStroke(if (brand.isHighContrast) 2.dp else 1.dp, brand.gold.copy(alpha = 0.55f)),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -170,7 +191,8 @@ fun AuthScreen(
                                     scope = scope,
                                     onSuccess = {
                                         isLoading = false
-                                        onGoogleAuthSuccess()
+                                        val codeToBind = inviteCode.trim().takeIf { showCodeEntry && it.isNotBlank() }
+                                        onGoogleAuthSuccess(codeToBind)
                                     },
                                     onError = {
                                         isLoading = false
@@ -181,8 +203,8 @@ fun AuthScreen(
                             },
                             enabled = !isLoading,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ChampagneGold,
-                                contentColor = DeepSlate
+                                containerColor = scheme.primary,
+                                contentColor = scheme.onPrimary
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -193,40 +215,109 @@ fun AuthScreen(
                             if (isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = DeepSlate,
+                                    color = scheme.onPrimary,
                                     strokeWidth = 2.5.dp
                                 )
                             } else {
                                 Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = "Google Sign In")
                                 Spacer(Modifier.size(8.dp))
-                                Text("تسجيل الدخول بحساب Google (مزامنة سحابية فورية)", fontWeight = FontWeight.Bold)
+                                Text("تسجيل الدخول بحساب Google", fontWeight = FontWeight.Bold)
                             }
                         }
 
                         OutlinedButton(
-                            onClick = { showOtherMethodsSheet = true },
-                            border = BorderStroke(1.2.dp, WarmAmber.copy(alpha = 0.7f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftGold),
+                            onClick = { showCodeEntry = !showCodeEntry },
+                            border = BorderStroke(1.2.dp, scheme.outline),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
                                 .testTag("other_auth_methods_button")
                         ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = "طرق أخرى")
+                            Icon(Icons.Rounded.Tune, contentDescription = "الدخول بالكود")
                             Spacer(Modifier.size(8.dp))
-                            Text("طرق أخرى (أكواد الأدوار والعمل الميداني)", fontWeight = FontWeight.SemiBold)
+                            Text("الدخول بالكود", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        AnimatedVisibility(visible = showCodeEntry) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "أدخل كود الدعوة الممنوح لك من مدير المشروع، وسيتم ربطه بحساب Google الخاص بك تلقائياً.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = inviteCode,
+                                    onValueChange = { inviteCode = it.uppercase().trim() },
+                                    label = { Text("كود الدعوة") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_invite_code_input")
+                                )
+                                if (lockoutRemainingSec > 0) {
+                                    Text(
+                                        text = "تم تجاوز الحد الأقصى للمحاولات. يرجى الانتظار $lockoutRemainingSec ثانية.",
+                                        color = scheme.error,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val clean = inviteCode.trim()
+                                        if (clean.isBlank()) {
+                                            errorMsg = "أدخل كود الدعوة أولاً"
+                                            return@Button
+                                        }
+                                        lockoutRemainingSec = limiter.remainingLockoutSeconds()
+                                        if (lockoutRemainingSec > 0) {
+                                            errorMsg = "المحاولات مؤجلة لمدة $lockoutRemainingSec ثانية"
+                                            return@Button
+                                        }
+                                        isLoading = true
+                                        errorMsg = null
+                                        onGoogleSignInClicked(
+                                            context = context,
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            onSuccess = {
+                                                isLoading = false
+                                                onGoogleAuthSuccess(clean)
+                                            },
+                                            onError = {
+                                                isLoading = false
+                                                errorMsg = it
+                                            },
+                                            onCancelled = { isLoading = false }
+                                        )
+                                    },
+                                    enabled = !isLoading && inviteCode.isNotBlank() && lockoutRemainingSec == 0,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("enter_with_code_button")
+                                ) {
+                                    Icon(Icons.Rounded.Key, contentDescription = null)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("تفعيل الكود عبر Google", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
 
                         if (!errorMsg.isNullOrBlank()) {
                             Surface(
-                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                                color = scheme.error.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = errorMsg!!,
-                                    color = Color(0xFFFCA5A5),
+                                    color = scheme.error,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(10.dp)
                                 )
@@ -234,126 +325,6 @@ fun AuthScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-
-    if (showOtherMethodsSheet) {
-        var userName by remember { mutableStateOf("") }
-        var joinCode by remember { mutableStateOf("") }
-        var selectedRole by remember { mutableStateOf(ProjectRole.OWNER) }
-
-        ModalBottomSheet(
-            onDismissRequest = { showOtherMethodsSheet = false },
-            containerColor = DeepSlate,
-            contentColor = Color.White
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Key, contentDescription = null, tint = ChampagneGold)
-                    Text("طرق الدخول والأكواد لكل الأدوار", style = MaterialTheme.typography.titleLarge, color = SoftGold)
-                }
-
-                Text(
-                    "يسمح التطبيق بدخول أي مهندس أو مقاول أو مالك باستخدام كود الدعوة الخاص بدوره، وتعمل المزامنة التلقائية عبر الإنترنت والموقع فور ربط حساب Google.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFCBD5E1)
-                )
-
-                OutlinedTextField(
-                    value = userName,
-                    onValueChange = { userName = it },
-                    label = { Text("الاسم الكامل (مثال: م/ عمرو عيسى)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("other_auth_name_input")
-                )
-
-                OutlinedTextField(
-                    value = joinCode,
-                    onValueChange = { joinCode = it.uppercase() },
-                    label = { Text("كود الدخول / الدعوة (مثال: OWN-2026 أو من المالك)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("other_auth_code_input")
-                )
-
-                Text("اختر الدور أو انسخ نموذج الكود القياسي:", color = ChampagneGold, fontWeight = FontWeight.Bold)
-
-                val sampleCodes = listOf(
-                    ProjectRole.OWNER to "OWN-2026",
-                    ProjectRole.CONSULTANT to "CON-2026",
-                    ProjectRole.SITE_ENG to "SIT-2026",
-                    ProjectRole.SURVEYOR to "SUR-2026",
-                    ProjectRole.CONTRACTOR to "CTR-2026",
-                    ProjectRole.VIEWER to "VIW-2026"
-                )
-                sampleCodes.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        pair.forEach { (role, sampleCode) ->
-                            val isSelected = selectedRole == role
-                            OutlinedButton(
-                                onClick = {
-                                    selectedRole = role
-                                    if (joinCode.isBlank()) joinCode = sampleCode
-                                },
-                                border = BorderStroke(1.dp, if (isSelected) ChampagneGold else Color(0xFF475569)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (isSelected) ChampagneGold.copy(alpha = 0.2f) else Color.Transparent,
-                                    contentColor = if (isSelected) SoftGold else Color(0xFFCBD5E1)
-                                ),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(role.arabicLabel, fontWeight = FontWeight.Bold)
-                                    Text(sampleCode, style = MaterialTheme.typography.labelLarge, color = WarmAmber)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    color = MidnightSlate,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Security, contentDescription = null, tint = WarmAmber)
-                        Text(
-                            "الدخول بالكود يفتح التطبيق فوراً على الجهاز. لتفعيل المزامنة السحابية وموقع الويب تلقائياً، اربط حساب Google من زر التسجيل أو من الإعدادات.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFE2E8F0)
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        val finalName = userName.trim().ifBlank { selectedRole.arabicLabel }
-                        val finalCode = joinCode.trim().ifBlank { "LOCAL-${selectedRole.key.uppercase()}" }
-                        showOtherMethodsSheet = false
-                        onOfflineWorkspaceEnter(finalName, selectedRole.key, finalCode)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = DeepSlate),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("enter_with_code_button")
-                ) {
-                    Icon(Icons.Rounded.Badge, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("دخول بالكود المختار", fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -433,7 +404,7 @@ fun onGoogleSignInClicked(
             onCancelled()
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credentials found on device: ${e.message}", e)
-            onError("لا يوجد حساب Google مضاف على الجهاز حالياً. أضف حساب Google من إعدادات الهاتف أو استخدم (طرق أخرى) بأكواد الأدوار.")
+            onError("لا يوجد حساب Google مضاف على الجهاز حالياً. أضف حساب Google من إعدادات الهاتف.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onError(e.localizedMessage ?: "فشل تسجيل الدخول بحساب Google")

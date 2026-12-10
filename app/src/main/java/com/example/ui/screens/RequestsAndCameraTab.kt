@@ -1,13 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.net.Uri
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,9 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,22 +50,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
+import com.example.domain.model.AttachmentRecord
+import com.example.domain.model.BarcodeScanParser
 import com.example.domain.model.ChainageEngine
-import com.example.domain.model.RequestStatus
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.DeepSlate
-import com.example.ui.theme.Gravel1Amber
-import com.example.ui.theme.Gravel2Emerald
-import com.example.ui.theme.RejectedCrimson
+import com.example.domain.security.Permissions
+import com.example.ui.components.AttachmentPreviewStrip
+import com.example.ui.components.DualStageInspectionRequestCard
+import com.example.ui.components.FieldCameraScannerDialog
+import com.example.ui.components.FieldCaptureMode
+import com.example.ui.components.KmzPlacemarkSelectorRow
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.MainViewModel
-import java.io.File
-import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun RequestsAndCameraTab(
@@ -82,50 +73,67 @@ fun RequestsAndCameraTab(
 ) {
     val context = LocalContext.current
     val digitPref = state.settings.digitPreference
-    var showCreateRequestDialog by remember { mutableStateOf(false) }
-    var lastPhotoSummary by remember { mutableStateOf<String?>(null) }
-    var pendingCamUri by remember { mutableStateOf<Uri?>(null) }
+    val scheme = MaterialTheme.colorScheme
 
-    val takePictureLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { saved ->
-        if (saved && pendingCamUri != null) {
-            val stamp = stampSitePhoto(
-                context = context,
-                sourceUri = pendingCamUri!!,
-                project = state.activeProject?.name ?: "مشروع",
-                fix = state.gnssFix
-            )
-            lastPhotoSummary = stamp
-        }
-    }
+    var showCreateRequestDialog by remember { mutableStateOf(false) }
+    var activeCaptureMode by remember { mutableStateOf<FieldCaptureMode?>(null) }
+    var pendingCaptureMode by remember { mutableStateOf<FieldCaptureMode?>(null) }
+    var draftAttachment by remember { mutableStateOf<AttachmentRecord?>(null) }
+
+    // Pre-fill states (populated either manually or from Barcode / QR scan)
+    var draftRoad by remember(state.assets) { mutableStateOf(state.assets.firstOrNull()?.code ?: "SR1") }
+    var draftCompany by remember(state.companies) { mutableStateOf(state.companies.firstOrNull()?.canonicalName ?: "") }
+    var draftWorkItem by remember(state.workItems) { mutableStateOf(state.workItems.firstOrNull()?.key ?: "form") }
+    var draftFromCh by remember { mutableStateOf("0+000") }
+    var draftToCh by remember { mutableStateOf("0+400") }
+    var draftNotes by remember { mutableStateOf("") }
+    var draftPlacemarkId by remember { mutableStateOf<String?>(null) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val photoFile = File(File(context.cacheDir, "site_photos").apply { mkdirs() }, "IMG_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-            pendingCamUri = uri
-            takePictureLauncher.launch(uri)
+            activeCaptureMode = pendingCaptureMode
         } else {
-            viewModel.showToast("يرجى منح صلاحية الكاميرا لالتقاط صورة مختومة بالإحداثيات")
+            viewModel.showToast("يرجى منح صلاحية الكاميرا لمسح الباركود أو التقاط الصور المختومة")
+        }
+        pendingCaptureMode = null
+    }
+
+    fun launchCameraWithPermission(mode: FieldCaptureMode) {
+        if (state.activeProject == null) {
+            onCreateProject()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            activeCaptureMode = mode
+        } else {
+            pendingCaptureMode = mode
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    // Zero-permission Android Photo Picker (Play Policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            lastPhotoSummary = stampSitePhoto(
+            viewModel.processAndAttachSitePhoto(
                 context = context,
                 sourceUri = uri,
-                project = state.activeProject?.name ?: "مشروع",
-                fix = state.gnssFix
-            )
+                parentType = "request",
+                parentId = "draft",
+                assetCode = draftRoad
+            ) { saved ->
+                draftAttachment = saved
+            }
         }
     }
+
+    val canSubmit = Permissions.canSubmitRequest(state.currentRole, viewModel.actorEmail)
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -137,53 +145,81 @@ fun RequestsAndCameraTab(
         ) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                    border = BorderStroke(1.dp, scheme.outline),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("طلبات الفحص والتصوير الميداني المختوم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "الاستلام على مرحلتين، مسح الباركود، والتصوير المختوم",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {
-                                    if (state.activeProject == null) onCreateProject() else showCreateRequestDialog = true
+                                    if (state.activeProject == null) onCreateProject()
+                                    else showCreateRequestDialog = true
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = DeepSlate, contentColor = ChampagneGold),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("new_request_button")
+                                enabled = canSubmit,
+                                colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("new_request_button")
                             ) {
                                 Icon(Icons.Rounded.AddTask, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("طلب استلام")
+                                Text("طلب استلام", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
-                                onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("field_camera_button")
+                                onClick = { launchCameraWithPermission(FieldCaptureMode.BARCODE) },
+                                enabled = canSubmit,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("scan_barcode_button")
+                            ) {
+                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("مسح كود", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { launchCameraWithPermission(FieldCaptureMode.PHOTO) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("field_camera_button")
                             ) {
                                 Icon(Icons.Rounded.CameraAlt, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("كاميرا مختومة")
+                                Text("كاميرا مختومة", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("اختيار صورة من المعرض وختمها بالإحداثيات")
+                            OutlinedButton(
+                                onClick = {
+                                    if (state.activeProject == null) onCreateProject()
+                                    else photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("pick_gallery_photo_button")
+                            ) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("من المعرض", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
 
-                        lastPhotoSummary?.let { stampTxt ->
-                            Surface(
-                                color = Gravel2Emerald.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, Gravel2Emerald),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("📸 $stampTxt", modifier = Modifier.padding(10.dp), fontWeight = FontWeight.SemiBold)
-                            }
+                        draftAttachment?.let { att ->
+                            AttachmentPreviewStrip(
+                                attachment = att,
+                                onRetryUpload = { viewModel.retryAttachmentUpload(it) }
+                            )
                         }
                     }
                 }
@@ -196,79 +232,81 @@ fun RequestsAndCameraTab(
             if (state.requests.isEmpty()) {
                 item {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = scheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("لا توجد طلبات فحص حالياً. يمكن للمقاول أو مهندس الموقع إرسال طلب ليتم اعتماده وتحويله لقطاع منفذ تلقائياً.", modifier = Modifier.padding(16.dp))
+                        Text(
+                            "لا توجد طلبات استلام حالياً. قدّم طلباً أو امسح باركود القطاع ليتم اعتماده على مرحلتين (معاينة بصرية + مراجعة مناسيب).",
+                            modifier = Modifier.padding(16.dp)
+                        )
                     }
                 }
             } else {
                 items(state.requests, key = { it.id }) { req ->
-                    val statusEnum = RequestStatus.fromKey(req.status)
-                    val sColor = when (statusEnum) {
-                        RequestStatus.ACCEPTED -> Gravel2Emerald
-                        RequestStatus.REJECTED -> RejectedCrimson
-                        RequestStatus.NEEDS_FIX -> Gravel1Amber
-                        RequestStatus.PENDING -> ChampagneGold
+                    val normCode = ChainageEngine.normalizeRoadCode(req.assetCode)
+                    val linkedAsset = state.assets.firstOrNull { ChainageEngine.normalizeRoadCode(it.code) == normCode }
+                    val linkedOverlay = req.kmzPlacemarkId?.let { pmId ->
+                        state.mapOverlays.firstOrNull { it.placemarkId.equals(pmId, ignoreCase = true) }
                     }
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${req.assetCode} • ${req.companyName}", fontWeight = FontWeight.Bold)
-                                Surface(color = sColor.copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp)) {
-                                    Text(statusEnum.arabicLabel, color = sColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                }
-                            }
-                            Text(
-                                "البند: ${req.workItemKey} | من ${ChainageEngine.formatMetersToChainage(req.fromM, digitPref)} إلى ${ChainageEngine.formatMetersToChainage(req.toM, digitPref)}"
-                            )
-                            if (!req.checklistJson.isNullOrBlank()) {
-                                Text("فحص: ${req.checklistJson}", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (!req.photoSummary.isNullOrBlank()) {
-                                Text("مرفق مصور: ${req.photoSummary}", style = MaterialTheme.typography.bodyMedium, color = Gravel2Emerald)
-                            }
-                            if (statusEnum == RequestStatus.PENDING || statusEnum == RequestStatus.NEEDS_FIX) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { viewModel.updateRequestStatus(req, RequestStatus.ACCEPTED) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Gravel2Emerald),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("اعتماد واستلام")
-                                    }
-                                    OutlinedButton(
-                                        onClick = { viewModel.updateRequestStatus(req, RequestStatus.REJECTED) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = null, tint = RejectedCrimson)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("رفض", color = RejectedCrimson)
-                                    }
-                                }
-                            }
-                        }
+                    val linkedAttachments = state.attachments.filter {
+                        it.parentType == "request" && it.parentId == req.id
                     }
+
+                    DualStageInspectionRequestCard(
+                        req = req,
+                        linkedAsset = linkedAsset,
+                        linkedOverlay = linkedOverlay,
+                        linkedAttachments = linkedAttachments,
+                        surveyPoints = state.surveyPoints,
+                        crsEpsg = state.activeProject?.crsEpsg ?: "EPSG:32636",
+                        digitPref = digitPref,
+                        role = state.currentRole,
+                        actorEmail = viewModel.actorEmail,
+                        onReviewVisual = { approved -> viewModel.reviewRequestVisual(req, approved) },
+                        onReviewElevation = { approved, pass -> viewModel.reviewRequestElevation(req, approved, pass) },
+                        onRetryUpload = { att -> viewModel.retryAttachmentUpload(att) }
+                    )
                 }
             }
         }
     }
 
+    activeCaptureMode?.let { mode ->
+        FieldCameraScannerDialog(
+            mode = mode,
+            onDismiss = { activeCaptureMode = null },
+            onBarcodeScanned = { raw ->
+                activeCaptureMode = null
+                val parsed = BarcodeScanParser.parse(raw, state.mapOverlays, state.assets)
+                parsed.assetCode?.takeIf { it.isNotBlank() }?.let { draftRoad = it }
+                parsed.companyName?.takeIf { it.isNotBlank() }?.let { draftCompany = it }
+                parsed.workItemKey?.takeIf { it.isNotBlank() }?.let { draftWorkItem = it }
+                parsed.fromStation?.takeIf { it.isNotBlank() }?.let { draftFromCh = it }
+                parsed.toStation?.takeIf { it.isNotBlank() }?.let { draftToCh = it }
+                parsed.placemarkId?.takeIf { it.isNotBlank() }?.let { draftPlacemarkId = it }
+                viewModel.showToast("تمت قراءة الكود: ${parsed.assetCode ?: parsed.raw.take(24)}")
+                showCreateRequestDialog = true
+            },
+            onPhotoCaptured = { capturedFile ->
+                activeCaptureMode = null
+                viewModel.processAndAttachSitePhoto(
+                    context = context,
+                    sourceFile = capturedFile,
+                    parentType = "request",
+                    parentId = "draft",
+                    assetCode = draftRoad
+                ) { saved ->
+                    draftAttachment = saved
+                }
+            },
+            onError = { errMsg ->
+                viewModel.showToast(errMsg)
+            }
+        )
+    }
+
     if (showCreateRequestDialog) {
-        var road by remember { mutableStateOf(state.assets.firstOrNull()?.code ?: "SR1") }
-        var company by remember { mutableStateOf(state.companies.firstOrNull()?.canonicalName ?: "") }
-        var itemKey by remember { mutableStateOf(state.workItems.firstOrNull()?.key ?: "form") }
-        var fromCh by remember { mutableStateOf("0+000") }
-        var toCh by remember { mutableStateOf("0+400") }
-        var notes by remember { mutableStateOf("") }
         var chkCompaction by remember { mutableStateOf(true) }
         var chkLevel by remember { mutableStateOf(true) }
         var chkWidth by remember { mutableStateOf(true) }
@@ -278,12 +316,20 @@ fun RequestsAndCameraTab(
             title = { Text("تقديم طلب فحص واستلام", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = road, onValueChange = { road = it }, label = { Text("الطريق / الأصل") }, singleLine = true)
-                    OutlinedTextField(value = company, onValueChange = { company = it }, label = { Text("الشركة") }, singleLine = true)
-                    OutlinedTextField(value = itemKey, onValueChange = { itemKey = it }, label = { Text("البند") }, singleLine = true)
+                    OutlinedTextField(value = draftRoad, onValueChange = { draftRoad = it }, label = { Text("الطريق / الأصل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = draftCompany, onValueChange = { draftCompany = it }, label = { Text("الشركة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = draftWorkItem, onValueChange = { draftWorkItem = it }, label = { Text("البند") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = fromCh, onValueChange = { fromCh = it }, label = { Text("من") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = toCh, onValueChange = { toCh = it }, label = { Text("إلى") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = draftFromCh, onValueChange = { draftFromCh = it }, label = { Text("من") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = draftToCh, onValueChange = { draftToCh = it }, label = { Text("إلى") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    KmzPlacemarkSelectorRow(
+                        overlays = state.mapOverlays,
+                        selectedPlacemarkId = draftPlacemarkId,
+                        onSelect = { draftPlacemarkId = it }
+                    )
+                    draftAttachment?.let { att ->
+                        AttachmentPreviewStrip(attachment = att)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = chkCompaction, onCheckedChange = { chkCompaction = it })
@@ -297,60 +343,37 @@ fun RequestsAndCameraTab(
                         Checkbox(checked = chkWidth, onCheckedChange = { chkWidth = it })
                         Text("مراجعة العرض التصميمي")
                     }
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات") })
+                    OutlinedTextField(value = draftNotes, onValueChange = { draftNotes = it }, label = { Text("ملاحظات") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val checks = buildList {
-                        if (chkCompaction) add("دمك")
-                        if (chkLevel) add("مناسيب")
-                        if (chkWidth) add("عرض")
-                    }.joinToString(" + ")
-                    viewModel.submitInspectionRequest(road, company, itemKey, fromCh, toCh, notes, checks, lastPhotoSummary)
-                    showCreateRequestDialog = false
-                }) { Text("إرسال الطلب") }
+                Button(
+                    onClick = {
+                        val checks = buildList {
+                            if (chkCompaction) add("دمك")
+                            if (chkLevel) add("مناسيب")
+                            if (chkWidth) add("عرض")
+                        }.joinToString(" + ")
+                        viewModel.submitInspectionRequest(
+                            assetCode = draftRoad,
+                            companyName = draftCompany,
+                            workItemKey = draftWorkItem,
+                            fromStr = draftFromCh,
+                            toStr = draftToCh,
+                            notes = draftNotes,
+                            checklistSummary = checks,
+                            photoSummary = draftAttachment?.let { "EXIF GPS • SHA256:${it.sha256.take(8)}" },
+                            kmzPlacemarkId = draftPlacemarkId,
+                            attachment = draftAttachment
+                        )
+                        draftAttachment = null
+                        draftNotes = ""
+                        showCreateRequestDialog = false
+                    },
+                    modifier = Modifier.testTag("submit_request_confirm_button")
+                ) { Text("إرسال الطلب") }
             },
             dismissButton = { TextButton(onClick = { showCreateRequestDialog = false }) { Text("إلغاء") } }
         )
     }
-}
-
-private fun stampSitePhoto(
-    context: Context,
-    sourceUri: Uri,
-    project: String,
-    fix: com.example.services.GnssFixState
-): String {
-    val stampTime = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-    val coordLine = if (fix.lat != 0.0) {
-        "Lat ${"%.5f".format(Locale.US, fix.lat)} | Lng ${"%.5f".format(Locale.US, fix.lng)} | E=${"%.0f".format(Locale.US, fix.easting)} N=${"%.0f".format(Locale.US, fix.northing)}"
-    } else "الموقع الميداني"
-
-    runCatching {
-        context.contentResolver.openInputStream(sourceUri)?.use { stream ->
-            val src = BitmapFactory.decodeStream(stream) ?: return@runCatching
-            val mutable = src.copy(Bitmap.Config.ARGB_8888, true)
-            if (mutable !== src) src.recycle()
-            try {
-                val canvas = Canvas(mutable)
-                val barH = (mutable.height * 0.14f).coerceAtLeast(80f)
-                val bgPaint = Paint().apply { color = Color.argb(190, 15, 23, 42) }
-                canvas.drawRect(0f, mutable.height - barH, mutable.width.toFloat(), mutable.height.toFloat(), bgPaint)
-
-                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(253, 230, 138)
-                    textSize = (barH * 0.28f).coerceIn(22f, 44f)
-                }
-                canvas.drawText("$project | $stampTime", 24f, mutable.height - barH * 0.55f, textPaint)
-                canvas.drawText(coordLine, 24f, mutable.height - barH * 0.18f, textPaint)
-
-                val outFile = File(File(context.cacheDir, "site_photos").apply { mkdirs() }, "STAMPED_${System.currentTimeMillis()}.jpg")
-                FileOutputStream(outFile).use { fos -> mutable.compress(Bitmap.CompressFormat.JPEG, 90, fos) }
-            } finally {
-                mutable.recycle()
-            }
-        }
-    }
-    return "تم ختم الصورة ($stampTime • $coordLine)"
 }

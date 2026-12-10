@@ -2,8 +2,11 @@ package com.example.data.remote
 
 import android.content.Context
 import com.example.R
+import com.example.domain.model.AccessRequestRecord
 import com.example.domain.model.AssetRecord
+import com.example.domain.model.AttachmentRecord
 import com.example.domain.model.AuditLogRecord
+import com.example.domain.model.ChatMessageRecord
 import com.example.domain.model.CompanyRecord
 import com.example.domain.model.InspectionRequestRecord
 import com.example.domain.model.InviteCodeRecord
@@ -12,6 +15,7 @@ import com.example.domain.model.ProjectRecord
 import com.example.domain.model.ProjectRole
 import com.example.domain.model.SurveyPointRecord
 import com.example.domain.model.WorkSectionRecord
+import com.example.domain.security.Permissions
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -25,9 +29,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+
+data class ResolvedMembership(
+    val projectId: String,
+    val role: ProjectRole,
+    val scopedCompanyId: String?
+)
 
 class CloudSyncRepository(
     private val db: FirebaseFirestore,
@@ -44,6 +55,8 @@ class CloudSyncRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing cloud Firestore.")
     }
 
+    private fun currentUserEmail(): String? = auth.currentUser?.email
+
     private fun safeFirestoreId(raw: String, fallbackPrefix: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
             .trim('_')
@@ -57,12 +70,18 @@ class CloudSyncRepository(
         }
     }
 
-    private inline fun <reified T> observeMemberScopedCollection(
+    private inline fun <reified T> observeCollectionWithErrorHandling(
         collectionPath: String,
-        uid: String
+        uid: String,
+        scopedCompanyId: String? = null,
+        superAdminAll: Boolean = false
     ): Flow<List<T>> = flow {
-        val query = db.collection(collectionPath)
-            .whereArrayContains("memberUids", uid)
+        val base = db.collection(collectionPath)
+        val query = when {
+            !scopedCompanyId.isNullOrBlank() -> base.whereEqualTo("companyId", scopedCompanyId)
+            superAdminAll -> base
+            else -> base.whereArrayContains("memberUids", uid)
+        }
         emitAll(
             query.snapshots()
                 .map { snap -> snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
@@ -81,10 +100,10 @@ class CloudSyncRepository(
 
     fun observeProjects(uid: String): Flow<List<ProjectRecord>> = flow {
         val path = "projects"
+        val isSuper = Permissions.isSuperAdmin(currentUserEmail())
+        val query = if (isSuper) db.collection(path) else db.collection(path).whereArrayContains("memberUids", uid)
         emitAll(
-            db.collection(path)
-                .whereArrayContains("memberUids", uid)
-                .snapshots()
+            query.snapshots()
                 .map { snap -> snap.toObjects(ProjectRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -99,27 +118,139 @@ class CloudSyncRepository(
         )
     }
 
-    fun observeCompanies(projectId: String, uid: String): Flow<List<CompanyRecord>> =
-        observeMemberScopedCollection("projects/$projectId/companies", uid)
+    fun observeCompanies(
+        projectId: String,
+        uid: String,
+        role: ProjectRole = ProjectRole.VIEWER,
+        scopedCompanyId: String? = null
+    ): Flow<List<CompanyRecord>> {
+        val email = currentUserEmail()
+        if (Permissions.isContractorScoped(role, email)) {
+            if (scopedCompanyId.isNullOrBlank()) return flowOf(emptyList())
+            val docPath = "projects/$projectId/companies/$scopedCompanyId"
+            return flow {
+                emitAll(
+                    db.document(docPath).snapshots()
+                        .map { snap ->
+                            listOfNotNull(snap.toObject(CompanyRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE))
+                        }
+                        .catch { error ->
+                            val fsErr = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (fsErr == null && error is CancellationException) throw error
+                            if (auth.currentUser?.uid == uid) {
+                                handleFirestoreError(fsErr ?: error, OperationType.GET, docPath)
+                            }
+                            throw error
+                        }
+                )
+            }
+        }
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/companies",
+            uid = uid,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
 
-    fun observeAssets(projectId: String, uid: String): Flow<List<AssetRecord>> =
-        observeMemberScopedCollection("projects/$projectId/assets", uid)
+    fun observeAssets(
+        projectId: String,
+        uid: String,
+        role: ProjectRole = ProjectRole.VIEWER,
+        scopedCompanyId: String? = null
+    ): Flow<List<AssetRecord>> {
+        val email = currentUserEmail()
+        val isContractor = Permissions.isContractorScoped(role, email)
+        if (isContractor && scopedCompanyId.isNullOrBlank()) return flowOf(emptyList())
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/assets",
+            uid = uid,
+            scopedCompanyId = if (isContractor) scopedCompanyId else null,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
 
-    fun observeSections(projectId: String, uid: String): Flow<List<WorkSectionRecord>> =
-        observeMemberScopedCollection("projects/$projectId/sections", uid)
+    fun observeSections(
+        projectId: String,
+        uid: String,
+        role: ProjectRole = ProjectRole.VIEWER,
+        scopedCompanyId: String? = null
+    ): Flow<List<WorkSectionRecord>> {
+        val email = currentUserEmail()
+        val isContractor = Permissions.isContractorScoped(role, email)
+        if (isContractor && scopedCompanyId.isNullOrBlank()) return flowOf(emptyList())
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/sections",
+            uid = uid,
+            scopedCompanyId = if (isContractor) scopedCompanyId else null,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
 
-    fun observeRequests(projectId: String, uid: String): Flow<List<InspectionRequestRecord>> =
-        observeMemberScopedCollection("projects/$projectId/requests", uid)
+    fun observeRequests(
+        projectId: String,
+        uid: String,
+        role: ProjectRole = ProjectRole.VIEWER,
+        scopedCompanyId: String? = null
+    ): Flow<List<InspectionRequestRecord>> {
+        val email = currentUserEmail()
+        val isContractor = Permissions.isContractorScoped(role, email)
+        if (isContractor && scopedCompanyId.isNullOrBlank()) return flowOf(emptyList())
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/requests",
+            uid = uid,
+            scopedCompanyId = if (isContractor) scopedCompanyId else null,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
 
-    fun observeSurveyPoints(projectId: String, uid: String): Flow<List<SurveyPointRecord>> =
-        observeMemberScopedCollection("projects/$projectId/survey_points", uid)
+    fun observeSurveyPoints(projectId: String, uid: String): Flow<List<SurveyPointRecord>> {
+        val email = currentUserEmail()
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/survey_points",
+            uid = uid,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
+
+    fun observeAttachments(
+        projectId: String,
+        uid: String,
+        role: ProjectRole = ProjectRole.VIEWER,
+        scopedCompanyId: String? = null
+    ): Flow<List<AttachmentRecord>> {
+        val email = currentUserEmail()
+        val isContractor = Permissions.isContractorScoped(role, email)
+        if (isContractor && scopedCompanyId.isNullOrBlank()) return flowOf(emptyList())
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/attachments",
+            uid = uid,
+            scopedCompanyId = if (isContractor) scopedCompanyId else null,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
+
+    fun observeConsultantChat(
+        projectId: String,
+        uid: String,
+        role: ProjectRole,
+        email: String?
+    ): Flow<List<ChatMessageRecord>> {
+        if (!Permissions.canAccessConsultantChat(role, email)) return flowOf(emptyList())
+        return observeCollectionWithErrorHandling(
+            collectionPath = "projects/$projectId/consultant_chat",
+            uid = uid,
+            superAdminAll = Permissions.isSuperAdmin(email)
+        )
+    }
 
     fun observeOwnerInviteCodes(uid: String): Flow<List<InviteCodeRecord>> = flow {
         val path = "invite_codes"
+        val isSuper = Permissions.isSuperAdmin(currentUserEmail())
+        val query = if (isSuper) db.collection(path) else db.collection(path).whereEqualTo("ownerId", uid)
         emitAll(
-            db.collection(path)
-                .whereEqualTo("ownerId", uid)
-                .snapshots()
+            query.snapshots()
                 .map { snap -> snap.toObjects(InviteCodeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -132,6 +263,236 @@ class CloudSyncRepository(
                     throw error
                 }
         )
+    }
+
+    fun observeProjectMember(projectId: String, uid: String): Flow<ProjectMemberRecord?> = flow {
+        val path = "projects/$projectId/members/$uid"
+        emitAll(
+            db.document(path).snapshots()
+                .map { snap -> snap.toObject(ProjectMemberRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        emit(null)
+                        return@catch
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun resolveMembership(
+        uid: String,
+        email: String?,
+        preferredProjectId: String? = null
+    ): Result<ResolvedMembership?> {
+        if (Permissions.isSuperAdmin(email)) {
+            return Result.success(ResolvedMembership(preferredProjectId.orEmpty(), ProjectRole.OWNER, null))
+        }
+        return try {
+            val projSnap = db.collection("projects")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            val projIds = projSnap.documents.map { it.id }
+            val orderedIds = buildList {
+                if (!preferredProjectId.isNullOrBlank() && preferredProjectId in projIds) add(preferredProjectId)
+                projIds.filterNot { it == preferredProjectId }.forEach { add(it) }
+            }
+            for (pid in orderedIds) {
+                val memberSnap = runCatching {
+                    db.document("projects/$pid/members/$uid").get().await()
+                }.getOrNull()
+                val member = memberSnap?.toObject(ProjectMemberRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (member != null) {
+                    return Result.success(
+                        ResolvedMembership(
+                            projectId = pid,
+                            role = ProjectRole.fromKey(member.role),
+                            scopedCompanyId = member.scopedCompanyId?.takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+            Result.success(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitOrFetchAccessRequest(
+        uid: String,
+        email: String,
+        displayName: String,
+        requestedRole: String,
+        requestedCompanyName: String
+    ): Result<AccessRequestRecord> {
+        val safeUid = safeFirestoreId(uid, "user")
+        val path = "access_requests/$safeUid"
+        return try {
+            val ref = db.document(path)
+            val snap = ref.get().await()
+            val existing = snap.toObject(AccessRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            if (existing != null) {
+                if (existing.status != "approved" && (requestedRole != existing.requestedRole || requestedCompanyName != existing.requestedCompanyName)) {
+                    ref.update(
+                        mapOf(
+                            "requestedRole" to requestedRole.take(40),
+                            "requestedCompanyName" to requestedCompanyName.take(120),
+                            "status" to "pending",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                return Result.success(existing)
+            }
+            val payload = mapOf(
+                "userId" to uid,
+                "email" to email.take(200),
+                "displayName" to displayName.ifBlank { email.substringBefore("@").ifBlank { "عضو" } }.take(100),
+                "requestedRole" to requestedRole.take(40),
+                "requestedCompanyName" to requestedCompanyName.take(120),
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            val created = ref.get().await().toObject(AccessRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: AccessRequestRecord(
+                    id = uid,
+                    userId = uid,
+                    email = email,
+                    displayName = displayName,
+                    requestedRole = requestedRole,
+                    requestedCompanyName = requestedCompanyName,
+                    status = "pending"
+                )
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyAccessRequest(uid: String): Flow<AccessRequestRecord?> = flow {
+        val path = "access_requests/$uid"
+        emitAll(
+            db.document(path).snapshots()
+                .map { snap -> snap.toObject(AccessRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(null)
+                }
+        )
+    }
+
+    fun observePendingAccessRequests(): Flow<List<AccessRequestRecord>> {
+        val email = currentUserEmail()
+        if (!Permissions.isSuperAdmin(email)) return flowOf(emptyList())
+        val path = "access_requests"
+        return flow {
+            emitAll(
+                db.collection(path)
+                    .whereEqualTo("status", "pending")
+                    .snapshots()
+                    .map { snap -> snap.toObjects(AccessRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { error ->
+                        val fsErr = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsErr == null && error is CancellationException) throw error
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                        throw error
+                    }
+            )
+        }
+    }
+
+    suspend fun approveAccessRequest(
+        request: AccessRequestRecord,
+        projectId: String,
+        role: ProjectRole,
+        scopedCompanyId: String?
+    ): Result<Unit> {
+        val adminUid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val pid = safeFirestoreId(projectId, "proj")
+        val targetUid = safeFirestoreId(request.userId.ifBlank { request.id }, "user")
+        val path = "access_requests/$targetUid"
+        return try {
+            val projRef = db.collection("projects").document(pid)
+            val memberRef = projRef.collection("members").document(targetUid)
+            val reqRef = db.collection("access_requests").document(targetUid)
+            val batch = db.batch()
+            batch.update(
+                projRef,
+                mapOf(
+                    "memberUids" to FieldValue.arrayUnion(targetUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                memberRef,
+                mapOfNonNull(
+                    "projectId" to pid,
+                    "userId" to targetUid,
+                    "memberUids" to listOf(adminUid, targetUid).distinct(),
+                    "role" to role.key,
+                    "displayName" to request.displayName.ifBlank { "عضو فريق" }.take(100),
+                    "scopedCompanyId" to scopedCompanyId?.takeIf { it.isNotBlank() }?.take(128),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                reqRef,
+                mapOfNonNull(
+                    "status" to "approved",
+                    "approvedProjectId" to pid,
+                    "assignedRole" to role.key,
+                    "assignedCompanyId" to scopedCompanyId?.takeIf { it.isNotBlank() }?.take(128),
+                    "reviewedBy" to adminUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectAccessRequest(userId: String): Result<Unit> {
+        val adminUid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val targetUid = safeFirestoreId(userId, "user")
+        val path = "access_requests/$targetUid"
+        return try {
+            db.document(path).update(
+                mapOf(
+                    "status" to "rejected",
+                    "reviewedBy" to adminUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun upsertUserProfile(displayName: String, email: String, activeProjectId: String?): Result<Unit> {
@@ -290,12 +651,14 @@ class CloudSyncRepository(
             val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "contractId" to asset.contractId?.take(128),
+                "companyId" to asset.companyId?.takeIf { it.isNotBlank() }?.take(128),
                 "code" to asset.code.take(80),
                 "assetKind" to asset.assetKind.take(40),
                 "targetLengthM" to asset.targetLengthM.coerceAtLeast(0L),
                 "capacityM3" to asset.capacityM3?.coerceAtLeast(0L),
                 "zone" to asset.zone?.take(80),
                 "geometryWgs84Json" to asset.geometryWgs84Json.take(190000),
+                "kmzPlacemarkId" to asset.kmzPlacemarkId?.takeIf { it.isNotBlank() }?.take(128),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (snap.exists()) {
@@ -329,9 +692,12 @@ class CloudSyncRepository(
             val members = (section.memberUids + uid).distinct().take(50)
             val lo = minOf(section.fromM, section.toM).coerceAtLeast(0L)
             val hi = maxOf(section.fromM, section.toM).coerceAtLeast(lo)
+            val resolvedCompId = section.companyId?.takeIf { it.isNotBlank() }
+                ?: Permissions.companyIdForName(section.companyName)
             val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
                 "contractId" to section.contractId?.take(128),
+                "companyId" to resolvedCompId.take(128),
                 "assetId" to safeFirestoreId(section.assetId, "asset"),
                 "assetCode" to section.assetCode.ifBlank { "ROAD" }.take(80),
                 "companyName" to section.companyName.ifBlank { "عام" }.take(120),
@@ -344,6 +710,7 @@ class CloudSyncRepository(
                 "dedupHash" to section.dedupHash.padEnd(8, '0').take(128),
                 "confidence" to section.confidence?.take(40),
                 "note" to section.note?.take(1000),
+                "kmzPlacemarkId" to section.kmzPlacemarkId?.takeIf { it.isNotBlank() }?.take(128),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -394,8 +761,11 @@ class CloudSyncRepository(
             val members = (req.memberUids + uid).distinct().take(50)
             val lo = minOf(req.fromM, req.toM).coerceAtLeast(0L)
             val hi = maxOf(req.fromM, req.toM).coerceAtLeast(lo)
+            val resolvedCompId = req.companyId?.takeIf { it.isNotBlank() }
+                ?: Permissions.companyIdForName(req.companyName)
             val commonPairs = arrayOf<Pair<String, Any?>>(
                 "memberUids" to members,
+                "companyId" to resolvedCompId.take(128),
                 "assetId" to safeFirestoreId(req.assetId, "asset"),
                 "assetCode" to req.assetCode.ifBlank { "ROAD" }.take(80),
                 "companyName" to req.companyName.ifBlank { "عام" }.take(120),
@@ -403,6 +773,10 @@ class CloudSyncRepository(
                 "fromM" to lo,
                 "toM" to hi,
                 "status" to req.status,
+                "visualStatus" to req.visualStatus,
+                "elevationStatus" to req.elevationStatus,
+                "elevationPass" to req.elevationPass,
+                "kmzPlacemarkId" to req.kmzPlacemarkId?.takeIf { it.isNotBlank() }?.take(128),
                 "checklistJson" to req.checklistJson?.take(9900),
                 "notes" to req.notes?.take(1000),
                 "gpsLat" to req.gpsLat,
@@ -428,6 +802,97 @@ class CloudSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertAttachment(att: AttachmentRecord): Result<Unit> {
+        val pid = safeFirestoreId(att.projectId, "proj")
+        val aid = safeFirestoreId(att.id, "att")
+        val path = "projects/$pid/attachments/$aid"
+        return try {
+            val uid = requireUserId()
+            val ref = db.document(path)
+            val snap = ref.get().await()
+            val members = (att.memberUids + uid).distinct().take(50)
+            val commonPairs = arrayOf<Pair<String, Any?>>(
+                "memberUids" to members,
+                "parentType" to att.parentType,
+                "parentId" to att.parentId.ifBlank { "unlinked" }.take(128),
+                "localPath" to att.localPath.take(500),
+                "remoteUrl" to att.remoteUrl?.takeIf { it.isNotBlank() }?.take(1000),
+                "uploaded" to att.uploaded
+            )
+            if (snap.exists()) {
+                ref.update(mapOfNonNull(*commonPairs)).await()
+            } else {
+                ref.set(
+                    mapOfNonNull(
+                        *commonPairs,
+                        "projectId" to pid,
+                        "companyId" to att.companyId?.takeIf { it.isNotBlank() }?.take(128),
+                        "sha256" to att.sha256.padEnd(16, '0').take(128),
+                        "gpsLat" to att.gpsLat,
+                        "gpsLng" to att.gpsLng,
+                        "createdAtMillis" to att.createdAtMillis.coerceAtLeast(0L)
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertChatMessage(msg: ChatMessageRecord): Result<Unit> {
+        val pid = safeFirestoreId(msg.projectId, "proj")
+        val mid = safeFirestoreId(msg.id, "chat")
+        val path = "projects/$pid/consultant_chat/$mid"
+        return try {
+            val uid = requireUserId()
+            val ref = db.document(path)
+            val members = (msg.memberUids + uid).distinct().take(50)
+            val payload = mapOfNonNull(
+                "projectId" to pid,
+                "memberUids" to members,
+                "senderUid" to msg.senderUid.ifBlank { uid },
+                "senderName" to msg.senderName.ifBlank { "مهندس" }.take(100),
+                "senderRole" to msg.senderRole,
+                "text" to msg.text.take(3000),
+                "imageLocalPath" to msg.imageLocalPath?.take(500),
+                "imageRemoteUrl" to msg.imageRemoteUrl?.take(1000),
+                "audioLocalPath" to msg.audioLocalPath?.take(500),
+                "audioRemoteUrl" to msg.audioRemoteUrl?.take(1000),
+                "audioDurationSec" to msg.audioDurationSec,
+                "uploaded" to msg.uploaded,
+                "createdAtMillis" to msg.createdAtMillis.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteChatMessage(projectId: String, messageId: String): Result<Unit> {
+        val pid = safeFirestoreId(projectId, "proj")
+        val mid = safeFirestoreId(messageId, "chat")
+        val path = "projects/$pid/consultant_chat/$mid"
+        return try {
+            requireUserId()
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -482,7 +947,7 @@ class CloudSyncRepository(
                 "ownerId" to uid,
                 "projectId" to safeFirestoreId(invite.projectId, "proj"),
                 "projectName" to invite.projectName.ifBlank { "مشروع" }.take(160),
-                "role" to (invite.role.takeIf { it in listOf("consultant", "site_eng", "surveyor", "contractor", "viewer") }
+                "role" to (invite.role.takeIf { it in listOf("owner_engineer", "consultant", "site_eng", "surveyor", "contractor", "viewer") }
                     ?: ProjectRole.SITE_ENG.key),
                 "scopedCompanyId" to invite.scopedCompanyId?.take(128),
                 "label" to invite.label.take(120),

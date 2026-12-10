@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,8 +25,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,76 +43,95 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import com.example.domain.model.BrandConstants
 import kotlinx.coroutines.delay
 
 /**
- * Custom luxury vector + monogram emblem featuring letter 'A'
- * built with architectural highway geometry & gold surveying arcs.
+ * Pure-vector architectural monogram featuring letter 'A' with surveying benchmark geometry.
+ * Uses only one lightweight infinite glow transition when animated = true.
  */
 @Composable
-fun LuxuryLetterAEmblem(
+fun VectorLetterALogo(
     size: Dp = 88.dp,
+    animated: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "emblemGlow")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
+    val brand = SiteProgressThemeTokens.colors
+    val pulse = if (animated) {
+        val infiniteTransition = rememberInfiniteTransition(label = "emblemGlow")
+        val value by infiniteTransition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+        value
+    } else {
+        1f
+    }
+
+    val ringColors = if (brand.isHighContrast) {
+        listOf(brand.deepSlate, brand.warmAmber, brand.deepSlate)
+    } else {
+        listOf(brand.gold, brand.warmAmber, brand.softGold)
+    }
+    val innerBg = if (brand.isHighContrast) {
+        listOf(brand.pureWhite, brand.heroChipBg)
+    } else {
+        listOf(brand.midnightSlate, brand.deepSlate)
+    }
+    val strokeGrad = if (brand.isHighContrast) {
+        listOf(brand.deepSlate, brand.warmAmber, brand.deepSlate)
+    } else {
+        listOf(brand.softGold, brand.gold, brand.warmAmber)
+    }
+    val centerCut = if (brand.isHighContrast) brand.pureWhite else brand.deepSlate
+    val centerDot = if (brand.isHighContrast) brand.warmAmber else brand.softGold
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(MidnightSlate, DeepSlate)
-                )
-            )
+            .background(Brush.radialGradient(colors = innerBg))
             .border(
                 width = 2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(ChampagneGold, WarmAmber, SoftGold)
-                ),
+                brush = Brush.linearGradient(colors = ringColors),
                 shape = CircleShape
             )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(size * 0.14f)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.14f)
+        ) {
             val w = this.size.width
             val h = this.size.height
 
-            // Topographic engineering compass arcs
             drawCircle(
-                color = ChampagneGold.copy(alpha = 0.25f * pulse),
+                color = ringColors.first().copy(alpha = 0.28f * pulse),
                 radius = w * 0.48f,
                 style = Stroke(width = 1.6f)
             )
             drawCircle(
-                color = WarmAmber.copy(alpha = 0.18f),
+                color = brand.warmAmber.copy(alpha = 0.20f),
                 radius = w * 0.36f,
                 style = Stroke(width = 1.2f)
             )
 
-            // Stylized geometric highway letter 'A'
             val apex = Offset(w * 0.50f, h * 0.08f)
             val leftFoot = Offset(w * 0.14f, h * 0.88f)
             val rightFoot = Offset(w * 0.86f, h * 0.88f)
@@ -123,46 +143,41 @@ fun LuxuryLetterAEmblem(
             }
             drawPath(
                 path = outerA,
-                brush = Brush.linearGradient(
-                    colors = listOf(SoftGold, ChampagneGold, WarmAmber)
-                ),
-                style = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                brush = Brush.linearGradient(colors = strokeGrad),
+                style = Stroke(width = w * 0.115f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
-            // Inner parallel highway ribbon stroke
             val innerLeft = Offset(w * 0.28f, h * 0.88f)
             val innerRight = Offset(w * 0.72f, h * 0.88f)
             val innerApex = Offset(w * 0.50f, h * 0.30f)
             drawLine(
-                color = DeepSlate,
+                color = centerCut,
                 start = innerLeft,
                 end = innerApex,
                 strokeWidth = w * 0.03f
             )
             drawLine(
-                color = ChampagneGold.copy(alpha = 0.8f),
+                color = ringColors.first().copy(alpha = 0.8f),
                 start = innerApex,
                 end = innerRight,
                 strokeWidth = w * 0.025f
             )
 
-            // Survey station crossbar inside the 'A'
             val crossY = h * 0.63f
             drawLine(
-                brush = Brush.horizontalGradient(listOf(WarmAmber, SoftGold, WarmAmber)),
+                brush = Brush.horizontalGradient(listOf(brand.warmAmber, centerDot, brand.warmAmber)),
                 start = Offset(w * 0.25f, crossY),
                 end = Offset(w * 0.75f, crossY),
                 strokeWidth = w * 0.075f,
                 cap = StrokeCap.Round
             )
-            // Golden station benchmark dot at crossbar center
             drawCircle(
-                color = DeepSlate,
+                color = centerCut,
                 radius = w * 0.065f,
                 center = Offset(w * 0.50f, crossY)
             )
             drawCircle(
-                color = SoftGold,
+                color = centerDot,
                 radius = w * 0.038f,
                 center = Offset(w * 0.50f, crossY)
             )
@@ -170,137 +185,153 @@ fun LuxuryLetterAEmblem(
     }
 }
 
+@Composable
+fun LuxuryLetterAEmblem(
+    size: Dp = 88.dp,
+    animated: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    VectorLetterALogo(size = size, animated = animated, modifier = modifier)
+}
+
 /**
- * Calligraphic Seal / Cartouche Wordmark Badges:
- * Renders office, client, and engineer names like custom luxury brand seals.
+ * Calligraphic Brand Lockup Seal (for Splash, Auth, and Export headers).
  */
 @Composable
 fun CalligraphicBrandSeal(
     title: String,
     subtitle: String,
     badgeTag: String,
-    modifier: Modifier = Modifier,
-    darkMode: Boolean = true
+    modifier: Modifier = Modifier
 ) {
-    val bg = if (darkMode) MidnightSlate.copy(alpha = 0.90f) else SandstoneSurface
-    val textColor = if (darkMode) SoftGold else DeepSlate
-    val subColor = if (darkMode) Color(0xFFE2E8F0) else MutedSlateInk
+    val brand = SiteProgressThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
+    val borderBrush = Brush.horizontalGradient(
+        listOf(
+            brand.gold.copy(alpha = 0.5f),
+            brand.warmAmber,
+            brand.gold.copy(alpha = 0.5f)
+        )
+    )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = bg,
-        border = BorderStroke(
-            width = 1.2.dp,
-            brush = Brush.horizontalGradient(
-                listOf(ChampagneGold.copy(alpha = 0.45f), WarmAmber, ChampagneGold.copy(alpha = 0.45f))
-            )
-        ),
-        shadowElevation = 4.dp
+        color = brand.heroContainer,
+        border = BorderStroke(if (brand.isHighContrast) 2.dp else 1.2.dp, borderBrush),
+        shadowElevation = if (brand.isHighContrast) 0.dp else 4.dp
     ) {
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(24.dp)
-                            .height(1.5.dp)
-                            .background(ChampagneGold)
-                    )
-                    Text(
-                        text = "  $badgeTag  ",
-                        fontFamily = CairoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = WarmAmber
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(24.dp)
-                            .height(1.5.dp)
-                            .background(ChampagneGold)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(1.5.dp)
+                        .background(brand.gold)
+                )
                 Text(
-                    text = title,
-                    fontFamily = ArefRuqaaFontFamily,
+                    text = "  $badgeTag  ",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = textColor,
+                    color = brand.warmAmber
+                )
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(1.5.dp)
+                        .background(brand.gold)
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = title,
+                fontFamily = ArefRuqaaFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = brand.onHeroContainer,
+                textAlign = TextAlign.Center
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-                if (subtitle.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        fontFamily = AmiriFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = subColor,
-                        textAlign = TextAlign.Center
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * Animated Luxury Intro Splash Screen ("الدخلة الممتازة") showcasing:
- * - Bespoke 'A' generated + geometric monogram crest
- * - Calligraphic wordmark seals for Office, Client, and Engineer Credit
+ * Crisp pure-vector splash screen (<= 1.8s) running session initialization in parallel.
  */
 @Composable
 fun LuxuryIntroSplash(
-    appTitle: String,
-    officeName: String,
-    clientName: String,
-    engineerCredit: String,
-    phone: String,
+    appTitle: String = BrandConstants.APP_TITLE,
+    officeName: String = BrandConstants.OFFICE_ENGLISH,
+    clientName: String = BrandConstants.CLIENT_SUBTITLE,
+    engineerCredit: String = BrandConstants.ENGINEER_ENGLISH,
+    phone: String = BrandConstants.CONTACT_PHONE,
+    initReady: Boolean = true,
     onFinished: () -> Unit
 ) {
-    var step1 by remember { mutableStateOf(false) }
+    val brand = SiteProgressThemeTokens.colors
+    val scheme = MaterialTheme.colorScheme
+    var step1 by remember { mutableStateOf(true) }
     var step2 by remember { mutableStateOf(false) }
     var step3 by remember { mutableStateOf(false) }
+    var minDurationElapsed by remember { mutableStateOf(false) }
 
     val emblemScale by animateFloatAsState(
-        targetValue = if (step1) 1f else 0.72f,
-        animationSpec = tween(700, easing = FastOutSlowInEasing),
+        targetValue = if (step1) 1f else 0.78f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
         label = "emblemScale"
     )
 
     LaunchedEffect(Unit) {
-        step1 = true
-        delay(350)
+        delay(220)
         step2 = true
-        delay(450)
+        delay(240)
         step3 = true
-        delay(1750)
-        onFinished()
+        delay(1080)
+        minDurationElapsed = true
+    }
+
+    LaunchedEffect(minDurationElapsed, initReady) {
+        if (minDurationElapsed && initReady) {
+            onFinished()
+        }
+    }
+
+    val bgBrush = if (brand.isDark) {
+        Brush.verticalGradient(listOf(brand.deepSlate, brand.abyssSlate, brand.midnightSlate))
+    } else {
+        Brush.verticalGradient(listOf(scheme.background, scheme.surface, scheme.background))
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(DeepSlate, Color(0xFF0A101E), MidnightSlate)
-                )
-            )
+            .background(bgBrush)
+            .testTag("vector_splash_screen"),
+        contentAlignment = Alignment.Center
     ) {
-        // Subtle background architectural contour lines
         Canvas(modifier = Modifier.fillMaxSize()) {
             val step = size.height / 14f
             for (i in 1..12) {
                 drawLine(
-                    color = ChampagneGold.copy(alpha = 0.045f),
+                    color = brand.gold.copy(alpha = if (brand.isHighContrast) 0.10f else 0.05f),
                     start = Offset(0f, step * i),
                     end = Offset(size.width, step * (i - 0.6f)),
                     strokeWidth = 1.4f
@@ -310,8 +341,9 @@ fun LuxuryIntroSplash(
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -319,65 +351,31 @@ fun LuxuryIntroSplash(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.scale(emblemScale)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    border = BorderStroke(2.dp, ChampagneGold),
-                    shadowElevation = 18.dp,
-                    modifier = Modifier.size(124.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_a_monogram),
-                        contentDescription = "شعار التطبيق حرف A",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                VectorLetterALogo(size = 112.dp, animated = true)
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
             AnimatedVisibility(
                 visible = step1,
-                enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { it / 3 }
+                enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 4 }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = appTitle,
                         fontFamily = ArefRuqaaFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 30.sp,
-                        color = SoftGold,
+                        fontSize = 32.sp,
+                        color = brand.onHeroContainer,
                         textAlign = TextAlign.Center
                     )
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "منصة الإشراف الهندسي والمزامنة الحية",
-                        fontFamily = CairoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = WarmAmber,
+                        text = clientName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = brand.warmAmber,
                         textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            AnimatedVisibility(
-                visible = step2,
-                enter = fadeIn(tween(550)) + slideInVertically(tween(550)) { it / 4 }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CalligraphicBrandSeal(
-                        title = officeName,
-                        subtitle = "إشراف واستشارات هندسية متكاملة",
-                        badgeTag = "الاستشاري الهندسي",
-                        darkMode = true
-                    )
-                    CalligraphicBrandSeal(
-                        title = clientName,
-                        subtitle = "مشروعات التنمية والبنية التحتية",
-                        badgeTag = "الجهة المالكة",
-                        darkMode = true
                     )
                 }
             }
@@ -385,35 +383,49 @@ fun LuxuryIntroSplash(
             Spacer(Modifier.height(18.dp))
 
             AnimatedVisibility(
+                visible = step2,
+                enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 4 }
+            ) {
+                CalligraphicBrandSeal(
+                    title = officeName,
+                    subtitle = clientName,
+                    badgeTag = "الاستشاري والجهة المالكة"
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            AnimatedVisibility(
                 visible = step3,
-                enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { it / 4 }
+                enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 4 }
             ) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = ChampagneGold.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f))
+                    shape = RoundedCornerShape(24.dp),
+                    color = brand.heroChipBg,
+                    border = BorderStroke(if (brand.isHighContrast) 1.5.dp else 1.dp, brand.gold.copy(alpha = 0.7f))
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        LuxuryLetterAEmblem(size = 28.dp)
-                        Column {
-                            Text(
-                                text = engineerCredit,
-                                fontFamily = AmiriFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = SoftGold
-                            )
-                            Text(
-                                text = "تواصل: $phone",
-                                fontFamily = CairoFontFamily,
-                                fontSize = 11.sp,
-                                color = Color(0xFFCBD5E1)
-                            )
-                        }
+                        Text(
+                            text = BrandConstants.CREATED_BY_LABEL,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = brand.warmAmber,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = engineerCredit,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = phone,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant
+                        )
                     }
                 }
             }

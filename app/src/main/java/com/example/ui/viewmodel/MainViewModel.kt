@@ -8,14 +8,21 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.LocalEntityMappers.toDomain
 import com.example.data.local.LocalEntityMappers.toEntity
 import com.example.data.sync.AutoSyncCoordinator
+import com.example.data.sync.SyncStatusUi
+import com.example.domain.model.AccessRequestRecord
 import com.example.domain.model.AiActionProposal
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.AssetKind
 import com.example.domain.model.AssetRecord
+import com.example.domain.model.AttachmentRecord
+import com.example.domain.model.ChatMessageRecord
 import com.example.domain.model.ChainageEngine
 import com.example.domain.model.CompanyRecord
 import com.example.domain.model.DigitPreference
+import com.example.domain.model.DualStageHandoverEngine
 import com.example.domain.model.InspectionRequestRecord
 import com.example.domain.model.InviteCodeRecord
+import com.example.domain.model.MapOverlayRecord
 import com.example.domain.model.OverlapConflict
 import com.example.domain.model.ProjectModulesConfig
 import com.example.domain.model.ProjectRecord
@@ -28,12 +35,16 @@ import com.example.domain.model.WorkSectionRecord
 import com.example.domain.parser.GeoCoordinateConverter
 import com.example.domain.parser.KmzAudienceMode
 import com.example.domain.parser.KmzGenerator
+import com.example.domain.parser.RichKmzOverlayParser
 import com.example.domain.parser.SmartFileImporter
 import com.example.domain.parser.SmartImportResult
+import com.example.domain.security.AiContextBuilder
+import com.example.domain.security.Permissions
 import com.example.services.AiAssistantService
+import com.example.services.GnssFixState
 import com.example.services.GnssNmeaAdapter
 import com.example.services.PdfReportExporter
-import com.example.services.ProjectAiContextSnapshot
+import com.example.services.SitePhotoProcessor
 import com.example.services.WebPortalExporter
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -41,29 +52,36 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(
     private val sync: AutoSyncCoordinator,
     private val aiService: AiAssistantService,
     private val gnssAdapter: GnssNmeaAdapter,
     val cloudUid: String?,
     val actorDisplayName: String,
-    val actorEmail: String
+    val actorEmail: String,
+    initialRole: ProjectRole = ProjectRole.OWNER,
+    initialScopedCompanyId: String? = null
 ) : ViewModel() {
 
     private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
@@ -71,6 +89,9 @@ class MainViewModel(
     private val workItemAdapter = moshi.adapter<List<WorkItemSpec>>(workItemListType)
     private val modulesAdapter = moshi.adapter(ProjectModulesConfig::class.java)
 
+    private val _effectiveRole = MutableStateFlow(Permissions.effectiveRole(initialRole, actorEmail))
+    private val _scopedCompanyId = MutableStateFlow(initialScopedCompanyId?.takeIf { it.isNotBlank() })
+    private val _pendingAccessRequests = MutableStateFlow<List<AccessRequestRecord>>(emptyList())
     private val _pendingImport = MutableStateFlow<SmartImportResult?>(null)
     private val _aiState = MutableStateFlow(AiDialogState())
     private val _toast = MutableStateFlow<String?>(null)
@@ -82,38 +103,69 @@ class MainViewModel(
         val messages: List<Pair<String, String>> = emptyList()
     )
 
-    private val actorUid: String
+    val actorUid: String
         get() = cloudUid?.takeIf { it.isNotBlank() } ?: "local_field_user"
 
     private val projectsFlow = sync.db.projectDao().observeAll()
         .map { list -> list.map { it.toDomain() } }
+        .distinctUntilChanged()
 
     private val activeProjectFlow = combine(
         projectsFlow,
         sync.prefs.settingsFlow
     ) { projects, settings ->
-        val found = projects.firstOrNull { it.id == settings.activeProjectId } ?: projects.firstOrNull()
-        found
-    }
+        projects.firstOrNull { it.id == settings.activeProjectId } ?: projects.firstOrNull()
+    }.distinctUntilChanged()
 
-    private val projectDataFlow = activeProjectFlow.flatMapLatest { project ->
+    private val projectDataFlow = combine(
+        activeProjectFlow,
+        _effectiveRole,
+        _scopedCompanyId
+    ) { project, role, scopedComp ->
+        Triple(project, role, scopedComp)
+    }.distinctUntilChanged().flatMapLatest { (project, role, scopedComp) ->
         if (project == null) {
             flowOf(ProjectBundle())
         } else {
             if (!cloudUid.isNullOrBlank()) {
-                sync.ensureProjectCloudMirror(project.id, cloudUid)
+                sync.ensureProjectCloudMirror(project.id, cloudUid, role, scopedComp)
             }
+            val quadFlow = combine(
+                sync.db.surveyPointDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
+                sync.db.mapOverlayDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
+                sync.db.attachmentDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
+                sync.db.chatMessageDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } }
+            ) { pts, overlays, atts, chats -> QuadBundle(pts, overlays, atts, chats) }
+
             combine(
                 sync.db.companyDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
                 sync.db.assetDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
                 sync.db.sectionDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
                 sync.db.requestDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } },
-                sync.db.surveyPointDao().observeByProject(project.id).map { it.map { e -> e.toDomain() } }
-            ) { co, ast, sec, req, pts ->
-                ProjectBundle(project, co, ast, sec, req, pts)
+                quadFlow
+            ) { co, ast, sec, req, (pts, overlays, atts, chats) ->
+                val scopedName = Permissions.resolveScopedCompanyName(co, scopedComp)
+                val visibleCo = Permissions.filterCompaniesForUser(co, role, actorEmail, scopedComp)
+                val visibleSec = Permissions.filterSectionsForUser(sec, role, actorEmail, scopedComp, scopedName)
+                val visibleReq = Permissions.filterRequestsForUser(req, role, actorEmail, scopedComp, scopedName)
+                val visibleAst = Permissions.filterAssetsForUser(ast, visibleSec, visibleReq, role, actorEmail, scopedComp)
+                val visiblePts = if (Permissions.canViewSurveyPoints(role, actorEmail)) pts else emptyList()
+                val visibleAtts = Permissions.filterAttachmentsForUser(atts, role, actorEmail, scopedComp, scopedName)
+                val visibleChats = if (Permissions.canAccessConsultantChat(role, actorEmail)) chats else emptyList()
+                ProjectBundle(project, visibleCo, visibleAst, visibleSec, visibleReq, visiblePts, overlays, visibleAtts, visibleChats)
             }
+                .debounce(150L)
+                .distinctUntilChanged()
         }
     }
+
+    private val securityFlow = combine(
+        _effectiveRole,
+        _scopedCompanyId,
+        _pendingAccessRequests
+    ) { role, scopedComp, accessReqs ->
+        Triple(role, scopedComp, accessReqs)
+    }.distinctUntilChanged()
 
     private val extrasFlow = combine(
         sync.db.inviteCodeDao().observeAll().map { it.map { e -> e.toDomain() } },
@@ -121,18 +173,24 @@ class MainViewModel(
         gnssAdapter.fixState,
         _pendingImport,
         _aiState,
-        _toast
+        _toast,
+        securityFlow
     ) { arr ->
+        @Suppress("UNCHECKED_CAST")
+        val secTriple = arr[6] as Triple<ProjectRole, String?, List<AccessRequestRecord>>
         @Suppress("UNCHECKED_CAST")
         ExtrasBundle(
             invites = arr[0] as List<InviteCodeRecord>,
-            syncUi = arr[1] as com.example.data.sync.SyncStatusUi,
-            gnss = arr[2] as com.example.services.GnssFixState,
+            syncUi = arr[1] as SyncStatusUi,
+            gnss = arr[2] as GnssFixState,
             pendingImport = arr[3] as SmartImportResult?,
             ai = arr[4] as AiDialogState,
-            toast = arr[5] as String?
+            toast = arr[5] as String?,
+            role = secTriple.first,
+            scopedCompanyId = secTriple.second,
+            pendingAccessRequests = secTriple.third
         )
-    }
+    }.distinctUntilChanged()
 
     val uiState: StateFlow<MainUiState> = combine(
         sync.prefs.settingsFlow,
@@ -144,14 +202,31 @@ class MainViewModel(
         val items = parseWorkItems(proj?.workItemsJson)
         val mods = parseModules(proj?.modulesJson)
         val overlaps = ChainageEngine.detectOverlaps(bundle.sections)
-        val (overallPct, coSummaries) = ChainageEngine.computeWeightedProgress(
+        val (rawOverallPct, rawSummaries) = ChainageEngine.computeWeightedProgress(
             assets = bundle.assets,
             sections = bundle.sections,
             workItems = items
         )
+        val scopedName = Permissions.resolveScopedCompanyName(bundle.companies, extras.scopedCompanyId)
+        val visibleSummaries = Permissions.filterSummariesForUser(
+            summaries = rawSummaries,
+            role = extras.role,
+            email = actorEmail,
+            scopedCompanyId = extras.scopedCompanyId,
+            scopedCompanyName = scopedName
+        )
+        val effectiveOverallPct = if (Permissions.isContractorScoped(extras.role, actorEmail)) {
+            visibleSummaries.firstOrNull()?.weightedPercent ?: 0.0
+        } else {
+            rawOverallPct
+        }
 
         MainUiState(
             settings = settings,
+            currentRole = extras.role,
+            scopedCompanyId = extras.scopedCompanyId,
+            isSuperAdmin = Permissions.isSuperAdmin(actorEmail),
+            pendingAccessRequests = extras.pendingAccessRequests,
             projects = projects,
             activeProject = proj,
             workItems = items,
@@ -161,10 +236,13 @@ class MainViewModel(
             sections = bundle.sections,
             requests = bundle.requests,
             surveyPoints = bundle.points,
+            mapOverlays = bundle.overlays,
+            attachments = bundle.attachments,
+            chatMessages = bundle.chats,
             inviteCodes = extras.invites,
             overlaps = overlaps,
-            companySummaries = coSummaries,
-            overallWeightedPercent = overallPct,
+            companySummaries = visibleSummaries,
+            overallWeightedPercent = effectiveOverallPct,
             syncStatus = extras.syncUi,
             gnssFix = extras.gnss,
             pendingImportPreview = extras.pendingImport,
@@ -174,10 +252,23 @@ class MainViewModel(
             aiMessages = extras.ai.messages,
             toastMessage = extras.toast
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = MainUiState()
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = MainUiState(
+                currentRole = Permissions.effectiveRole(initialRole, actorEmail),
+                scopedCompanyId = initialScopedCompanyId?.takeIf { it.isNotBlank() },
+                isSuperAdmin = Permissions.isSuperAdmin(actorEmail)
+            )
+        )
+
+    private data class QuadBundle(
+        val points: List<SurveyPointRecord>,
+        val overlays: List<MapOverlayRecord>,
+        val attachments: List<AttachmentRecord>,
+        val chats: List<ChatMessageRecord>
     )
 
     private data class ProjectBundle(
@@ -186,16 +277,22 @@ class MainViewModel(
         val assets: List<AssetRecord> = emptyList(),
         val sections: List<WorkSectionRecord> = emptyList(),
         val requests: List<InspectionRequestRecord> = emptyList(),
-        val points: List<SurveyPointRecord> = emptyList()
+        val points: List<SurveyPointRecord> = emptyList(),
+        val overlays: List<MapOverlayRecord> = emptyList(),
+        val attachments: List<AttachmentRecord> = emptyList(),
+        val chats: List<ChatMessageRecord> = emptyList()
     )
 
     private data class ExtrasBundle(
         val invites: List<InviteCodeRecord>,
-        val syncUi: com.example.data.sync.SyncStatusUi,
-        val gnss: com.example.services.GnssFixState,
+        val syncUi: SyncStatusUi,
+        val gnss: GnssFixState,
         val pendingImport: SmartImportResult?,
         val ai: AiDialogState,
-        val toast: String?
+        val toast: String?,
+        val role: ProjectRole,
+        val scopedCompanyId: String?,
+        val pendingAccessRequests: List<AccessRequestRecord>
     )
 
     init {
@@ -210,12 +307,37 @@ class MainViewModel(
                 }
             }
             viewModelScope.launch {
-                runCatching { sync.syncFromCloudToLocal(cloudUid) }
+                runCatching {
+                    sync.syncFromCloudToLocal(cloudUid, _effectiveRole.value, _scopedCompanyId.value)
+                }
+            }
+            if (Permissions.canManageAccessAndInvites(_effectiveRole.value, actorEmail)) {
+                viewModelScope.launch {
+                    runCatching {
+                        sync.cloudRepo.observeOwnerInviteCodes(cloudUid).collect { list ->
+                            sync.db.inviteCodeDao().upsertAll(list.map { it.toEntity() })
+                        }
+                    }
+                }
+            }
+            if (Permissions.isSuperAdmin(actorEmail)) {
+                viewModelScope.launch {
+                    runCatching {
+                        sync.cloudRepo.observePendingAccessRequests().collect { list ->
+                            _pendingAccessRequests.value = list
+                        }
+                    }
+                }
             }
             viewModelScope.launch {
-                runCatching {
-                    sync.cloudRepo.observeOwnerInviteCodes(cloudUid).collect { list ->
-                        sync.db.inviteCodeDao().upsertAll(list.map { it.toEntity() })
+                activeProjectFlow.flatMapLatest { proj ->
+                    if (proj == null) flowOf(null)
+                    else sync.cloudRepo.observeProjectMember(proj.id, cloudUid)
+                }.collect { member ->
+                    if (member != null) {
+                        val liveRole = Permissions.effectiveRole(ProjectRole.fromKey(member.role), actorEmail)
+                        _effectiveRole.value = liveRole
+                        _scopedCompanyId.value = member.scopedCompanyId?.takeIf { it.isNotBlank() }
                     }
                 }
             }
@@ -230,6 +352,23 @@ class MainViewModel(
         viewModelScope.launch { sync.prefs.setActiveProjectId(projectId) }
     }
 
+    private fun requirePermission(allowed: Boolean, denyMessage: String = "لا تملك صلاحية تنفيذ هذا الإجراء"): Boolean {
+        if (!allowed) {
+            _toast.value = denyMessage
+            return false
+        }
+        return true
+    }
+
+    private fun resolvedCompanyIdForMutation(companyName: String): String {
+        val role = _effectiveRole.value
+        val scoped = _scopedCompanyId.value
+        if (Permissions.isContractorScoped(role, actorEmail) && !scoped.isNullOrBlank()) {
+            return scoped
+        }
+        return Permissions.companyIdForName(companyName)
+    }
+
     fun createProject(
         name: String,
         assetKind: AssetKind,
@@ -237,6 +376,7 @@ class MainViewModel(
         targetLengthKm: Double,
         onCreated: (String) -> Unit = {}
     ) {
+        if (!requirePermission(Permissions.canManageProjects(_effectiveRole.value, actorEmail))) return
         viewModelScope.launch {
             val s = uiState.value.settings
             val pid = "proj_${UUID.randomUUID().toString().take(8)}"
@@ -299,12 +439,17 @@ class MainViewModel(
         _pendingImport.value = null
     }
 
-    fun commitImportPreview(newProjectNameIfNone: String?) {
+    fun commitImportPreview(context: Context, newProjectNameIfNone: String?) {
         val preview = _pendingImport.value ?: return
+        if (!requirePermission(Permissions.canEditSections(_effectiveRole.value, actorEmail))) {
+            _pendingImport.value = null
+            return
+        }
         viewModelScope.launch {
             var proj = uiState.value.activeProject
             val s = uiState.value.settings
             if (proj == null) {
+                if (!requirePermission(Permissions.canManageProjects(_effectiveRole.value, actorEmail))) return@launch
                 val pid = "proj_${UUID.randomUUID().toString().take(8)}"
                 val finalName = newProjectNameIfNone?.takeIf { it.isNotBlank() }
                     ?: preview.suggestedProjectName.ifBlank { "مشروع مستورد" }
@@ -337,7 +482,7 @@ class MainViewModel(
             preview.companies.forEachIndexed { i, co ->
                 sync.saveCompany(
                     CompanyRecord(
-                        id = "co_${co.hashCode().and(0xFFFFFF)}",
+                        id = Permissions.companyIdForName(co),
                         projectId = pid,
                         memberUids = members,
                         canonicalName = co,
@@ -355,6 +500,7 @@ class MainViewModel(
                     id = prev?.id ?: a.id,
                     projectId = pid,
                     memberUids = members,
+                    companyId = a.companyId ?: prev?.companyId,
                     targetLengthM = useLen,
                     geometryWgs84Json = useGeom
                 )
@@ -377,6 +523,7 @@ class MainViewModel(
                             id = "sec_${hash.take(12)}",
                             projectId = pid,
                             memberUids = members,
+                            companyId = sec.companyId ?: Permissions.companyIdForName(sec.companyName),
                             assetId = targetAssetId,
                             dedupHash = hash,
                             updatedBy = actorUid
@@ -386,13 +533,32 @@ class MainViewModel(
                 }
             }
             sync.saveSections(fixedSections)
-            sync.saveRequests(preview.requests.map { it.copy(projectId = pid, memberUids = members, requestedBy = actorUid) })
+            sync.saveRequests(preview.requests.map {
+                it.copy(
+                    projectId = pid,
+                    memberUids = members,
+                    companyId = it.companyId ?: Permissions.companyIdForName(it.companyName),
+                    requestedBy = actorUid
+                )
+            })
             sync.saveSurveyPoints(preview.surveyPoints.mapIndexed { idx, pt ->
                 pt.copy(id = "pt_${pid}_${pt.pointNo}_$idx", projectId = pid, memberUids = members)
             })
 
+            if (preview.overlays.isNotEmpty()) {
+                val overlayDir = File(context.filesDir, "kmz_overlays/$pid")
+                val materialized = withContext(Dispatchers.IO) {
+                    RichKmzOverlayParser.materializeGroundOverlayImages(
+                        targetDir = overlayDir,
+                        overlays = preview.overlays.map { it.copy(projectId = pid) },
+                        embeddedImages = preview.embeddedImages
+                    )
+                }
+                sync.db.mapOverlayDao().upsertAll(materialized.map { it.toEntity() })
+            }
+
             _pendingImport.value = null
-            _toast.value = "تم استيراد ${mergedAssets.size} أصل و $importedSections قطاع جديد ومزامنتها"
+            _toast.value = "تم استيراد ${mergedAssets.size} أصل و $importedSections قطاع و ${preview.overlays.size} طبقة خريطة"
         }
     }
 
@@ -403,8 +569,10 @@ class MainViewModel(
         fromStr: String,
         toStr: String,
         status: SectionStatus,
-        note: String
+        note: String,
+        kmzPlacemarkId: String? = null
     ) {
+        if (!requirePermission(Permissions.canEditSections(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         val fromM = ChainageEngine.parseChainageToMeters(fromStr) ?: 0L
         val toM = ChainageEngine.parseChainageToMeters(toStr) ?: fromM
@@ -416,8 +584,11 @@ class MainViewModel(
         }
         val cleanRoad = ChainageEngine.normalizeRoadCode(assetCode)
         val cleanComp = ChainageEngine.normalizeCompanyName(companyName)
+        val resolvedCompId = resolvedCompanyIdForMutation(cleanComp)
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val hash = ChainageEngine.computeDedupHash(proj.id, cleanComp, cleanRoad, workItemKey, lo, hi, today)
+        val resolvedPlacemark = kmzPlacemarkId?.takeIf { it.isNotBlank() }
+            ?: DualStageHandoverEngine.findMatchingOverlay(cleanRoad, uiState.value.mapOverlays)?.placemarkId
 
         viewModelScope.launch {
             val assetId = ChainageEngine.assetIdFor(cleanRoad)
@@ -429,16 +600,18 @@ class MainViewModel(
                             id = assetId,
                             projectId = proj.id,
                             memberUids = (proj.memberUids + actorUid).distinct(),
+                            companyId = resolvedCompId,
                             code = cleanRoad,
                             assetKind = proj.assetKind,
-                            targetLengthM = hi.coerceAtLeast(1000L)
+                            targetLengthM = hi.coerceAtLeast(1000L),
+                            kmzPlacemarkId = resolvedPlacemark
                         )
                     )
                 )
             }
             sync.saveCompany(
                 CompanyRecord(
-                    id = "co_${cleanComp.hashCode().and(0xFFFFFF)}",
+                    id = resolvedCompId,
                     projectId = proj.id,
                     memberUids = (proj.memberUids + actorUid).distinct(),
                     canonicalName = cleanComp
@@ -450,6 +623,7 @@ class MainViewModel(
                         id = "sec_${UUID.randomUUID().toString().take(10)}",
                         projectId = proj.id,
                         memberUids = (proj.memberUids + actorUid).distinct(),
+                        companyId = resolvedCompId,
                         assetId = assetId,
                         assetCode = cleanRoad,
                         companyName = cleanComp,
@@ -460,6 +634,7 @@ class MainViewModel(
                         workDate = today,
                         dedupHash = hash,
                         note = note.ifBlank { null },
+                        kmzPlacemarkId = resolvedPlacemark,
                         updatedBy = actorUid
                     )
                 )
@@ -469,6 +644,7 @@ class MainViewModel(
     }
 
     fun deleteSection(section: WorkSectionRecord) {
+        if (!requirePermission(Permissions.canDeleteSection(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         viewModelScope.launch {
             sync.deleteSection(proj.id, section.id)
@@ -477,6 +653,7 @@ class MainViewModel(
     }
 
     fun resolveOverlap(conflict: OverlapConflict, mode: OverlapResolutionMode) {
+        if (!requirePermission(Permissions.canEditSections(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         viewModelScope.launch {
             when (mode) {
@@ -508,6 +685,108 @@ class MainViewModel(
         }
     }
 
+    fun processAndAttachSitePhoto(
+        context: Context,
+        sourceUri: Uri? = null,
+        sourceFile: File? = null,
+        parentType: String = "request",
+        parentId: String = "draft",
+        assetCode: String = "",
+        onProcessed: (AttachmentRecord) -> Unit = {}
+    ) {
+        val proj = uiState.value.activeProject ?: run {
+            _toast.value = "أنشئ أو اختر مشروعاً أولاً"
+            return
+        }
+        val companyId = if (Permissions.isContractorScoped(_effectiveRole.value, actorEmail)) {
+            _scopedCompanyId.value
+        } else null
+        viewModelScope.launch {
+            val localAtt = SitePhotoProcessor.processAndSaveSitePhoto(
+                context = context,
+                sourceUri = sourceUri,
+                sourceFile = sourceFile,
+                projectId = proj.id,
+                projectName = proj.name,
+                memberUids = (proj.memberUids + actorUid).distinct(),
+                companyId = companyId,
+                parentType = parentType,
+                parentId = parentId,
+                assetCode = assetCode,
+                fix = uiState.value.gnssFix
+            )
+            if (localAtt == null) {
+                _toast.value = "تعذر معالجة الصورة المختارة"
+                return@launch
+            }
+            sync.saveAttachment(localAtt)
+            onProcessed(localAtt)
+            val uploadedAtt = SitePhotoProcessor.uploadAttachmentToStorage(localAtt, actorUid)
+            if (uploadedAtt.uploaded) {
+                sync.saveAttachment(uploadedAtt)
+                onProcessed(uploadedAtt)
+                _toast.value = "تم ختم الصورة ورفعها سحابياً (${uploadedAtt.sha256.take(8)})"
+            } else {
+                _toast.value = "تم ختم الصورة وحفظها محلياً (غير مرفوعة • ${localAtt.sha256.take(8)})"
+            }
+        }
+    }
+
+    fun retryAttachmentUpload(attachment: AttachmentRecord) {
+        viewModelScope.launch {
+            val uploadedAtt = SitePhotoProcessor.uploadAttachmentToStorage(attachment, actorUid)
+            if (uploadedAtt.uploaded) {
+                sync.saveAttachment(uploadedAtt)
+                _toast.value = "تم رفع المرفق سحابياً بنجاح"
+            } else {
+                _toast.value = "التخزين السحابي غير متاح حالياً — الصورة محفوظة محلياً"
+            }
+        }
+    }
+
+    fun sendChatMessage(
+        text: String,
+        imageLocalPath: String? = null,
+        imageRemoteUrl: String? = null,
+        audioLocalPath: String? = null,
+        audioRemoteUrl: String? = null,
+        audioDurationSec: Int = 0
+    ) {
+        val proj = uiState.value.activeProject ?: return
+        if (!Permissions.canAccessConsultantChat(_effectiveRole.value, actorEmail)) {
+            _toast.value = "لا تملك صلاحية المشاركة في محادثة الاستشاريين"
+            return
+        }
+        val msgId = "chat_${UUID.randomUUID().toString().take(10)}"
+        viewModelScope.launch {
+            val record = ChatMessageRecord(
+                id = msgId,
+                projectId = proj.id,
+                memberUids = (proj.memberUids + actorUid).distinct(),
+                senderUid = actorUid,
+                senderName = actorDisplayName,
+                senderRole = _effectiveRole.value.arabicLabel,
+                text = text,
+                imageLocalPath = imageLocalPath,
+                imageRemoteUrl = imageRemoteUrl,
+                audioLocalPath = audioLocalPath,
+                audioRemoteUrl = audioRemoteUrl,
+                audioDurationSec = audioDurationSec,
+                uploaded = false,
+                createdAtMillis = System.currentTimeMillis()
+            )
+            sync.saveChatMessage(record)
+        }
+    }
+
+    fun deleteChatMessage(messageId: String) {
+        val proj = uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            sync.deleteChatMessage(proj.id, messageId)
+            _toast.value = "تم حذف الرسالة"
+        }
+    }
+
     fun submitInspectionRequest(
         assetCode: String,
         companyName: String,
@@ -516,78 +795,181 @@ class MainViewModel(
         toStr: String,
         notes: String,
         checklistSummary: String,
-        photoSummary: String?
+        photoSummary: String?,
+        kmzPlacemarkId: String? = null,
+        attachment: AttachmentRecord? = null
     ) {
+        if (!requirePermission(Permissions.canSubmitRequest(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         val fromM = ChainageEngine.parseChainageToMeters(fromStr) ?: 0L
         val toM = ChainageEngine.parseChainageToMeters(toStr) ?: fromM
         val lo = minOf(fromM, toM)
         val hi = maxOf(fromM, toM)
         val cleanRoad = ChainageEngine.normalizeRoadCode(assetCode)
-        val cleanComp = ChainageEngine.normalizeCompanyName(companyName)
+        val rawCleanComp = ChainageEngine.normalizeCompanyName(companyName)
+        val isContractor = Permissions.isContractorScoped(_effectiveRole.value, actorEmail)
+        val scopedId = _scopedCompanyId.value
+        val scopedCompName = if (isContractor) {
+            Permissions.resolveScopedCompanyName(uiState.value.companies, scopedId) ?: rawCleanComp
+        } else rawCleanComp
+        val resolvedCompId = if (isContractor && !scopedId.isNullOrBlank()) scopedId else Permissions.companyIdForName(scopedCompName)
         val fix = uiState.value.gnssFix
+        val reqId = "req_${UUID.randomUUID().toString().take(10)}"
+        val resolvedPlacemark = kmzPlacemarkId?.takeIf { it.isNotBlank() }
+            ?: DualStageHandoverEngine.findMatchingOverlay(cleanRoad, uiState.value.mapOverlays)?.placemarkId
 
         viewModelScope.launch {
             sync.saveRequests(
                 listOf(
                     InspectionRequestRecord(
-                        id = "req_${UUID.randomUUID().toString().take(10)}",
+                        id = reqId,
                         projectId = proj.id,
                         memberUids = (proj.memberUids + actorUid).distinct(),
+                        companyId = resolvedCompId,
                         assetId = ChainageEngine.assetIdFor(cleanRoad),
                         assetCode = cleanRoad,
-                        companyName = cleanComp,
+                        companyName = scopedCompName,
                         workItemKey = workItemKey,
                         fromM = lo,
                         toM = hi,
                         status = RequestStatus.PENDING.key,
+                        visualStatus = "pending",
+                        elevationStatus = "pending",
+                        elevationPass = null,
+                        kmzPlacemarkId = resolvedPlacemark,
                         checklistJson = checklistSummary,
                         notes = notes.ifBlank { null },
                         gpsLat = fix.lat.takeIf { it != 0.0 },
                         gpsLng = fix.lng.takeIf { it != 0.0 },
-                        photoSummary = photoSummary,
+                        photoSummary = photoSummary ?: attachment?.let { "EXIF GPS • SHA256:${it.sha256.take(8)}" },
                         requestedBy = actorUid
                     )
                 )
             )
+            if (attachment != null) {
+                sync.saveAttachment(
+                    attachment.copy(
+                        companyId = resolvedCompId,
+                        parentType = "request",
+                        parentId = reqId
+                    )
+                )
+            }
             _toast.value = "تم إرسال طلب الفحص الموقعي"
         }
     }
 
-    fun updateRequestStatus(req: InspectionRequestRecord, newStatus: RequestStatus) {
+    fun reviewRequestVisual(req: InspectionRequestRecord, approved: Boolean) {
+        if (!requirePermission(Permissions.canReviewVisual(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         viewModelScope.launch {
-            val updated = req.copy(status = newStatus.key, reviewedBy = actorUid)
+            val resolvedCompId = req.companyId?.takeIf { it.isNotBlank() } ?: Permissions.companyIdForName(req.companyName)
+            val updated = DualStageHandoverEngine.applyVisualReview(
+                request = req.copy(companyId = resolvedCompId),
+                approved = approved,
+                reviewerUid = actorUid
+            )
             sync.saveRequests(listOf(updated))
-            if (newStatus == RequestStatus.ACCEPTED && req.toM > req.fromM) {
-                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                val hash = ChainageEngine.computeDedupHash(proj.id, req.companyName, req.assetCode, req.workItemKey, req.fromM, req.toM, today)
-                sync.saveSections(
-                    listOf(
-                        WorkSectionRecord(
-                            id = "sec_${hash.take(12)}",
-                            projectId = proj.id,
-                            memberUids = (proj.memberUids + actorUid).distinct(),
-                            assetId = req.assetId.ifBlank { ChainageEngine.assetIdFor(req.assetCode) },
-                            assetCode = req.assetCode,
-                            companyName = req.companyName,
-                            workItemKey = req.workItemKey,
-                            fromM = req.fromM,
-                            toM = req.toM,
-                            status = SectionStatus.DONE.key,
-                            workDate = today,
-                            dedupHash = hash,
-                            note = req.notes,
-                            updatedBy = actorUid
-                        )
-                    )
-                )
+            promoteAcceptedRequestToSection(proj, updated, resolvedCompId)
+            _toast.value = if (approved) {
+                if (updated.status == RequestStatus.ACCEPTED.key) "تم الاعتماد النهائي (بصري + منسوب) وتحويله لقطاع منفذ"
+                else "تم اعتماد المرحلة البصرية — بانتظار مراجعة المساح"
+            } else {
+                "تم تسجيل ملاحظة/رفض في المعاينة البصرية"
             }
+        }
+    }
+
+    fun reviewRequestElevation(req: InspectionRequestRecord, approved: Boolean, elevationPass: Boolean) {
+        if (!requirePermission(Permissions.canReviewElevation(_effectiveRole.value, actorEmail))) return
+        val proj = uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val resolvedCompId = req.companyId?.takeIf { it.isNotBlank() } ?: Permissions.companyIdForName(req.companyName)
+            val updated = DualStageHandoverEngine.applyElevationReview(
+                request = req.copy(companyId = resolvedCompId),
+                approved = approved,
+                elevationPass = elevationPass,
+                reviewerUid = actorUid
+            )
+            sync.saveRequests(listOf(updated))
+            promoteAcceptedRequestToSection(proj, updated, resolvedCompId)
+            _toast.value = if (approved && elevationPass) {
+                if (updated.status == RequestStatus.ACCEPTED.key) "تم الاعتماد النهائي (بصري + منسوب) وتحويله لقطاع منفذ"
+                else "تم اعتماد المناسيب — بانتظار المعاينة البصرية للاستشاري"
+            } else {
+                "تم رفض المنسوب وطلب إعادة تسوية"
+            }
+        }
+    }
+
+    fun updateRequestStatus(req: InspectionRequestRecord, newStatus: RequestStatus) {
+        val role = _effectiveRole.value
+        val canReview = Permissions.canReviewVisual(role, actorEmail) || Permissions.canReviewElevation(role, actorEmail)
+        if (!requirePermission(canReview)) return
+        val proj = uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val resolvedCompId = req.companyId?.takeIf { it.isNotBlank() } ?: Permissions.companyIdForName(req.companyName)
+            val updated = DualStageHandoverEngine.applyCombinedReview(
+                request = req.copy(companyId = resolvedCompId),
+                newStatus = newStatus,
+                reviewerUid = actorUid
+            )
+            sync.saveRequests(listOf(updated))
+            promoteAcceptedRequestToSection(proj, updated, resolvedCompId)
             _toast.value = "تم تحديث حالة الطلب: ${newStatus.arabicLabel}"
         }
     }
 
+    private suspend fun promoteAcceptedRequestToSection(
+        proj: ProjectRecord,
+        updated: InspectionRequestRecord,
+        resolvedCompId: String
+    ) {
+        if (updated.status != RequestStatus.ACCEPTED.key || updated.toM <= updated.fromM) return
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val hash = ChainageEngine.computeDedupHash(
+            proj.id, updated.companyName, updated.assetCode, updated.workItemKey, updated.fromM, updated.toM, today
+        )
+        val secId = "sec_${hash.take(12)}"
+        sync.saveSections(
+            listOf(
+                WorkSectionRecord(
+                    id = secId,
+                    projectId = proj.id,
+                    memberUids = (proj.memberUids + actorUid).distinct(),
+                    companyId = resolvedCompId,
+                    assetId = updated.assetId.ifBlank { ChainageEngine.assetIdFor(updated.assetCode) },
+                    assetCode = updated.assetCode,
+                    companyName = updated.companyName,
+                    workItemKey = updated.workItemKey,
+                    fromM = updated.fromM,
+                    toM = updated.toM,
+                    status = SectionStatus.DONE.key,
+                    workDate = today,
+                    dedupHash = hash,
+                    note = updated.notes,
+                    kmzPlacemarkId = updated.kmzPlacemarkId,
+                    updatedBy = actorUid
+                )
+            )
+        )
+        val linkedAttachments = uiState.value.attachments.filter { it.parentType == "request" && it.parentId == updated.id }
+        for (att in linkedAttachments) {
+            val secAttId = "${att.id}_sec"
+            if (uiState.value.attachments.none { it.id == secAttId }) {
+                sync.saveAttachment(
+                    att.copy(
+                        id = secAttId,
+                        parentType = "section",
+                        parentId = secId
+                    )
+                )
+            }
+        }
+    }
+
     fun addManualSurveyPoint(pointNo: String, eastStr: String, northStr: String, elevStr: String, code: String) {
+        if (!requirePermission(Permissions.canEditSections(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         val e = eastStr.toDoubleOrNull() ?: return
         val n = northStr.toDoubleOrNull() ?: return
@@ -622,7 +1004,8 @@ class MainViewModel(
             messages = _aiState.value.messages + ("أنت" to prompt)
         )
         viewModelScope.launch {
-            val ctx = ProjectAiContextSnapshot(
+            val scopedName = Permissions.resolveScopedCompanyName(st.companies, st.scopedCompanyId)
+            val ctx = AiContextBuilder.buildSnapshot(
                 activeProject = st.activeProject,
                 assets = st.assets,
                 sections = st.sections,
@@ -631,7 +1014,11 @@ class MainViewModel(
                 companySummaries = st.companySummaries,
                 overallWeightedPercent = st.overallWeightedPercent,
                 workItems = st.workItems,
-                allProjectsCount = st.projects.size
+                allProjectsCount = st.projects.size,
+                role = st.currentRole,
+                email = actorEmail,
+                scopedCompanyId = st.scopedCompanyId,
+                scopedCompanyName = scopedName
             )
             val res = aiService.askOrPropose(
                 userPrompt = prompt,
@@ -639,7 +1026,8 @@ class MainViewModel(
                 customApiKey = s.customGeminiApiKey,
                 useCustomKey = s.useCustomApiKey
             )
-            res.onSuccess { prop ->
+            res.onSuccess { rawProp ->
+                val prop = AiContextBuilder.sanitizeProposalForRole(rawProp, st.currentRole, actorEmail)
                 _aiState.value = _aiState.value.copy(
                     loading = false,
                     proposal = if (prop.actionType != "none") prop else null,
@@ -655,6 +1043,10 @@ class MainViewModel(
     }
 
     fun applyAiProposal(proposal: AiActionProposal) {
+        if (!requirePermission(Permissions.canUseAiActionProposals(_effectiveRole.value, actorEmail))) {
+            _aiState.value = _aiState.value.copy(proposal = null)
+            return
+        }
         when (proposal.actionType) {
             "add_section" -> {
                 addOrUpdateSection(
@@ -688,8 +1080,14 @@ class MainViewModel(
     }
 
     fun generateInviteCode(role: ProjectRole, label: String, scopedCompanyId: String?) {
+        if (!requirePermission(Permissions.canManageAccessAndInvites(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: run {
             _toast.value = "أنشئ مشروعاً أولاً لتوليد أكواد الفريق"
+            return
+        }
+        val cleanScope = scopedCompanyId?.takeIf { it.isNotBlank() }
+        if (role == ProjectRole.CONTRACTOR && cleanScope.isNullOrBlank()) {
+            _toast.value = "حدد الشركة المقاولة لربط كود المقاول بعزلها"
             return
         }
         val code = "${role.key.take(3).uppercase()}-${(1000..9999).random()}"
@@ -700,7 +1098,7 @@ class MainViewModel(
                 projectId = proj.id,
                 projectName = proj.name,
                 role = role.key,
-                scopedCompanyId = scopedCompanyId?.takeIf { it.isNotBlank() },
+                scopedCompanyId = cleanScope,
                 label = label.ifBlank { role.arabicLabel },
                 active = true
             )
@@ -717,8 +1115,17 @@ class MainViewModel(
         viewModelScope.launch {
             val res = sync.cloudRepo.redeemInviteCode(code, actorDisplayName)
             res.onSuccess { inv ->
+                val resolvedRole = Permissions.effectiveRole(ProjectRole.fromKey(inv.role), actorEmail)
+                _effectiveRole.value = resolvedRole
+                _scopedCompanyId.value = inv.scopedCompanyId?.takeIf { it.isNotBlank() }
                 sync.prefs.setActiveProjectId(inv.projectId)
-                sync.syncFromCloudToLocal(cloudUid)
+                sync.prefs.saveVerifiedMembership(
+                    uid = cloudUid,
+                    roleKey = inv.role,
+                    companyId = inv.scopedCompanyId,
+                    projectId = inv.projectId
+                )
+                sync.syncFromCloudToLocal(cloudUid, resolvedRole, _scopedCompanyId.value)
                 _toast.value = "تم الانضمام للمشروع: ${inv.projectName} بصلاحية ${ProjectRole.fromKey(inv.role).arabicLabel}"
             }.onFailure { err ->
                 _toast.value = err.localizedMessage ?: "تعذر تفعيل الكود"
@@ -726,8 +1133,38 @@ class MainViewModel(
         }
     }
 
+    fun approveAccessRequest(
+        request: AccessRequestRecord,
+        projectId: String,
+        role: ProjectRole,
+        scopedCompanyId: String?
+    ) {
+        if (!requirePermission(Permissions.canManageAccessAndInvites(_effectiveRole.value, actorEmail))) return
+        viewModelScope.launch {
+            val res = sync.cloudRepo.approveAccessRequest(request, projectId, role, scopedCompanyId)
+            res.onSuccess {
+                _toast.value = "تمت الموافقة على انضمام ${request.displayName}"
+            }.onFailure { err ->
+                _toast.value = err.localizedMessage ?: "تعذر اعتماد الطلب"
+            }
+        }
+    }
+
+    fun rejectAccessRequest(userId: String) {
+        if (!requirePermission(Permissions.canManageAccessAndInvites(_effectiveRole.value, actorEmail))) return
+        viewModelScope.launch {
+            val res = sync.cloudRepo.rejectAccessRequest(userId)
+            res.onSuccess {
+                _toast.value = "تم رفض الطلب"
+            }.onFailure { err ->
+                _toast.value = err.localizedMessage ?: "تعذر رفض الطلب"
+            }
+        }
+    }
+
     // --- Settings Controls ---
     fun saveBranding(appTitle: String, office: String, client: String, engineer: String, phone: String) {
+        if (!requirePermission(Permissions.canManageAdminSettings(_effectiveRole.value, actorEmail))) return
         viewModelScope.launch {
             sync.prefs.updateBranding(appTitle, office, client, engineer, phone)
             uiState.value.activeProject?.let { proj ->
@@ -745,12 +1182,16 @@ class MainViewModel(
         }
     }
 
-    fun setLanguage(lang: com.example.domain.model.AppLanguage) {
+    fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch { sync.prefs.setLanguage(lang) }
     }
 
     fun setDigitPreference(pref: DigitPreference) {
         viewModelScope.launch { sync.prefs.setDigitPreference(pref) }
+    }
+
+    fun setThemeMode(mode: com.example.ui.theme.ThemeMode) {
+        viewModelScope.launch { sync.prefs.setThemeMode(mode) }
     }
 
     fun setCustomGeminiKey(key: String, enabled: Boolean) {
@@ -761,6 +1202,7 @@ class MainViewModel(
     }
 
     fun setWebhookUrl(url: String) {
+        if (!requirePermission(Permissions.canManageAdminSettings(_effectiveRole.value, actorEmail))) return
         viewModelScope.launch {
             sync.prefs.setWebhookUrl(url)
             _toast.value = "تم حفظ رابط مزامنة الموقع الخارجي"
@@ -768,6 +1210,7 @@ class MainViewModel(
     }
 
     fun updateWorkItemWeight(key: String, newWeight: Double) {
+        if (!requirePermission(Permissions.canManageAdminSettings(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         val items = uiState.value.workItems.map {
             if (it.key == key) it.copy(weightPercent = newWeight.coerceIn(0.0, 100.0)) else it
@@ -779,6 +1222,7 @@ class MainViewModel(
     }
 
     fun toggleModule(updated: ProjectModulesConfig) {
+        if (!requirePermission(Permissions.canManageAdminSettings(_effectiveRole.value, actorEmail))) return
         val proj = uiState.value.activeProject ?: return
         viewModelScope.launch {
             sync.saveProject(proj.copy(modulesJson = modulesAdapter.toJson(updated)), actorDisplayName)
@@ -804,9 +1248,14 @@ class MainViewModel(
         withContext(Dispatchers.IO) {
             val st = uiState.value
             val proj = st.activeProject ?: return@withContext null
-            val bytes = KmzGenerator.generateKmzBytes(proj, st.assets, st.sections, st.workItems, mode, filterCompany)
-            val dir = java.io.File(context.cacheDir, "reports").apply { mkdirs() }
-            val file = java.io.File(dir, "SiteProgress_${proj.name.take(18).replace(" ", "_")}.kmz")
+            val isContractor = Permissions.isContractorScoped(st.currentRole, actorEmail)
+            val effectiveMode = if (isContractor) KmzAudienceMode.SINGLE_COMPANY else mode
+            val effectiveCompany = if (isContractor) {
+                Permissions.resolveScopedCompanyName(st.companies, st.scopedCompanyId) ?: st.scopedCompanyId
+            } else filterCompany
+            val bytes = KmzGenerator.generateKmzBytes(proj, st.assets, st.sections, st.workItems, effectiveMode, effectiveCompany)
+            val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val file = File(dir, "SiteProgress_${proj.name.take(18).replace(" ", "_")}.kmz")
             file.writeBytes(bytes)
             androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
@@ -856,8 +1305,28 @@ class MainViewModel(
         return uri.lastPathSegment ?: "imported_file"
     }
 
+    fun retryBlockedSyncOps() {
+        sync.retryBlockedOps()
+        _toast.value = "جاري إعادة محاولة مزامنة العمليات المحظورة..."
+    }
+
+    fun resumeCloudSync() {
+        val uid = cloudUid?.takeIf { it.isNotBlank() } ?: return
+        if (!sync.isCloudSyncActive()) {
+            sync.syncFromCloudToLocal(uid, _effectiveRole.value, _scopedCompanyId.value)
+            uiState.value.activeProject?.id?.let { projId ->
+                sync.ensureProjectCloudMirror(projId, uid, _effectiveRole.value, _scopedCompanyId.value)
+            }
+        }
+    }
+
+    fun stopCloudSync() {
+        sync.stopAndClear()
+    }
+
     override fun onCleared() {
         super.onCleared()
         gnssAdapter.stopAll()
+        sync.shutdown()
     }
 }

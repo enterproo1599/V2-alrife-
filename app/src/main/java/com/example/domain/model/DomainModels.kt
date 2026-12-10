@@ -9,6 +9,7 @@ import com.squareup.moshi.JsonClass
 
 enum class ProjectRole(val key: String, val arabicLabel: String) {
     OWNER("owner", "مالك المكتب"),
+    OWNER_ENGINEER("owner_engineer", "مهندس المالك"),
     CONSULTANT("consultant", "استشاري"),
     SITE_ENG("site_eng", "مهندس موقع"),
     SURVEYOR("surveyor", "مهندس مساحة"),
@@ -104,10 +105,10 @@ data class ProjectRecord(
     val name: String = "",
     val assetKind: String = AssetKind.ROAD.key,
     val crsEpsg: String = "EPSG:32636",
-    val clientName: String = "شركة الريف المصرى للتنمية",
-    val consultantName: String = "مكتب أ.د/ حسن مهدى للإستشارات الهندسية",
-    val engineerCredit: String = "تنفيذ م/ عمرو حسين عيسى",
-    val contactPhone: String = "01032258579",
+    val clientName: String = BrandConstants.CLIENT_SUBTITLE,
+    val consultantName: String = BrandConstants.OFFICE_ENGLISH,
+    val engineerCredit: String = BrandConstants.ENGINEER_ENGLISH,
+    val contactPhone: String = BrandConstants.CONTACT_PHONE,
     val workItemsJson: String = "",
     val defaultWeightsJson: String = "",
     val modulesJson: String = "",
@@ -166,12 +167,14 @@ data class AssetRecord(
     val projectId: String = "",
     val memberUids: List<String> = emptyList(),
     val contractId: String? = null,
+    val companyId: String? = null,
     val code: String = "",
     val assetKind: String = AssetKind.ROAD.key,
     val targetLengthM: Long = 0L,
     val capacityM3: Long? = null,
     val zone: String? = null,
     val geometryWgs84Json: String = "[]",
+    val kmzPlacemarkId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -183,6 +186,7 @@ data class WorkSectionRecord(
     val projectId: String = "",
     val memberUids: List<String> = emptyList(),
     val contractId: String? = null,
+    val companyId: String? = null,
     val assetId: String = "",
     val assetCode: String = "",
     val companyName: String = "",
@@ -195,6 +199,7 @@ data class WorkSectionRecord(
     val dedupHash: String = "",
     val confidence: String? = "high",
     val note: String? = null,
+    val kmzPlacemarkId: String? = null,
     val updatedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -206,6 +211,7 @@ data class InspectionRequestRecord(
     @DocumentId val id: String = "",
     val projectId: String = "",
     val memberUids: List<String> = emptyList(),
+    val companyId: String? = null,
     val assetId: String = "",
     val assetCode: String = "",
     val companyName: String = "",
@@ -213,12 +219,71 @@ data class InspectionRequestRecord(
     val fromM: Long = 0L,
     val toM: Long = 0L,
     val status: String = RequestStatus.PENDING.key,
+    val visualStatus: String = "pending", // pending | approved | rejected
+    val elevationStatus: String = "pending", // pending | approved | rejected
+    val elevationPass: Boolean? = null,
+    val kmzPlacemarkId: String? = null,
     val checklistJson: String? = null,
     val notes: String? = null,
     val gpsLat: Double? = null,
     val gpsLng: Double? = null,
     val photoSummary: String? = null,
     val requestedBy: String = "",
+    val reviewedBy: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AttachmentRecord(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val companyId: String? = null,
+    val parentType: String = "request", // request | section | chat
+    val parentId: String = "",
+    val localPath: String = "",
+    val remoteUrl: String? = null,
+    val sha256: String = "",
+    val gpsLat: Double? = null,
+    val gpsLng: Double? = null,
+    val uploaded: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessageRecord(
+    @DocumentId val id: String = "",
+    val projectId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderRole: String = "",
+    val text: String = "",
+    val imageLocalPath: String? = null,
+    val imageRemoteUrl: String? = null,
+    val audioLocalPath: String? = null,
+    val audioRemoteUrl: String? = null,
+    val audioDurationSec: Int = 0,
+    val uploaded: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AccessRequestRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val requestedRole: String = ProjectRole.SITE_ENG.key,
+    val requestedCompanyName: String = "",
+    val status: String = "pending", // pending | approved | rejected
+    val approvedProjectId: String? = null,
+    val assignedRole: String? = null,
+    val assignedCompanyId: String? = null,
     val reviewedBy: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -283,4 +348,24 @@ data class AiActionProposal(
     val toM: Int = 0,
     val status: String = "done",
     val note: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class MapOverlayRecord(
+    val id: String = "",
+    val projectId: String = "",
+    val placemarkId: String = "",
+    val name: String = "",
+    val geometryType: String = "polyline", // polyline | polygon | point | ground_overlay
+    val outerRing: List<GeoPoint> = emptyList(),
+    val holes: List<List<GeoPoint>> = emptyList(),
+    val strokeColorArgb: Long = 0xFF2563EB,
+    val fillColorArgb: Long = 0x442563EB,
+    val strokeWidthPx: Float = 4f,
+    val groundImagePath: String? = null,
+    val north: Double? = null,
+    val south: Double? = null,
+    val east: Double? = null,
+    val west: Double? = null,
+    val description: String? = null
 )

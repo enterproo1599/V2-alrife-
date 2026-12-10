@@ -1,0 +1,45 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'amerhussine9@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+
+    function isImageOrAudioUpload(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes;
+    }
+
+    match /projects/{projectId}/attachments/{fileName} {
+      allow read: if isSuperAdmin() || isSignedIn();
+      allow write: if (isSuperAdmin() || isSignedIn()) &&
+        isImageOrAudioUpload(15 * 1024 * 1024) &&
+        request.resource.contentType.matches('image/.*');
+      allow delete: if isSuperAdmin();
+    }
+
+    match /projects/{projectId}/chat/{fileName} {
+      allow read: if isSuperAdmin() || isSignedIn();
+      allow write: if (isSuperAdmin() || isSignedIn()) &&
+        isImageOrAudioUpload(15 * 1024 * 1024) &&
+        (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('audio/.*'));
+      allow delete: if isSuperAdmin();
+    }
+  }
+}

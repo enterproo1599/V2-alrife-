@@ -25,20 +25,52 @@ service cloud.firestore {
     function isBoundedUids(listVal) {
       return listVal is list && listVal.size() >= 1 && listVal.size() <= 50 && listVal[0] is string;
     }
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'amerhussine9@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+    function isValidRole(role) {
+      return role in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'];
+    }
+    function isInviteableRole(role) {
+      return role in ['owner_engineer', 'consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'];
+    }
     function isProjectMemberExisting(projectId) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid));
     }
+    function memberDoc(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data;
+    }
     function projectRole(projectId) {
-      return get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role;
+      return memberDoc(projectId).role;
+    }
+    function memberCompanyId(projectId) {
+      return ('scopedCompanyId' in memberDoc(projectId) && memberDoc(projectId).scopedCompanyId is string)
+        ? memberDoc(projectId).scopedCompanyId
+        : '';
+    }
+    function isContractor(projectId) {
+      return isProjectMemberExisting(projectId) && projectRole(projectId) == 'contractor';
     }
     function canWriteProjectField(projectId) {
-      return isProjectMemberExisting(projectId) &&
-        projectRole(projectId) in ['owner', 'consultant', 'site_eng', 'surveyor'];
+      return isSuperAdmin() || (
+        isProjectMemberExisting(projectId) &&
+        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'surveyor']
+      );
     }
     function isProjectOwnerOrConsultant(projectId) {
-      return isProjectMemberExisting(projectId) &&
-        projectRole(projectId) in ['owner', 'consultant'];
+      return isSuperAdmin() || (
+        isProjectMemberExisting(projectId) &&
+        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant']
+      );
+    }
+    function canCreateInspectionRequest(projectId) {
+      return isSuperAdmin() || (
+        isProjectMemberExisting(projectId) &&
+        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'surveyor', 'contractor']
+      );
     }
     function isProjectOwner(projectId) {
       return isSignedIn() &&
@@ -77,7 +109,7 @@ service cloud.firestore {
       return data.projectId == projectId &&
              data.userId == memberUid &&
              isBoundedUids(data.memberUids) &&
-             data.role in ['owner', 'consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'] &&
+             isValidRole(data.role) &&
              isOptString(data, 'displayName', 100) &&
              isOptString(data, 'scopedCompanyId', 128) &&
              isOptString(data, 'inviteCode', 40) &&
@@ -86,10 +118,10 @@ service cloud.firestore {
     }
 
     function isValidInviteCode(data) {
-      return data.ownerId is string && data.ownerId == request.auth.uid &&
+      return data.ownerId is string && (isSuperAdmin() || data.ownerId == request.auth.uid) &&
              isValidId(data.projectId) &&
              data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 160 &&
-             data.role in ['consultant', 'site_eng', 'surveyor', 'contractor', 'viewer'] &&
+             isInviteableRole(data.role) &&
              isOptString(data, 'scopedCompanyId', 128) &&
              isOptString(data, 'label', 120) &&
              data.active is bool &&
@@ -125,12 +157,14 @@ service cloud.firestore {
       return data.projectId == projectId &&
              isBoundedUids(data.memberUids) &&
              isOptString(data, 'contractId', 128) &&
+             isOptString(data, 'companyId', 128) &&
              data.code is string && data.code.size() >= 1 && data.code.size() <= 80 &&
              data.assetKind is string && data.assetKind.size() >= 1 && data.assetKind.size() <= 40 &&
              data.targetLengthM is int && data.targetLengthM >= 0 &&
              isOptInt(data, 'capacityM3') &&
              isOptString(data, 'zone', 80) &&
              isOptString(data, 'geometryWgs84Json', 200000) &&
+             isOptString(data, 'kmzPlacemarkId', 128) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -139,6 +173,7 @@ service cloud.firestore {
       return data.projectId == projectId &&
              isBoundedUids(data.memberUids) &&
              isOptString(data, 'contractId', 128) &&
+             isOptString(data, 'companyId', 128) &&
              isValidId(data.assetId) &&
              data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 80 &&
              data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
@@ -151,6 +186,7 @@ service cloud.firestore {
              data.dedupHash is string && data.dedupHash.size() >= 8 && data.dedupHash.size() <= 128 &&
              isOptString(data, 'confidence', 40) &&
              isOptString(data, 'note', 1000) &&
+             isOptString(data, 'kmzPlacemarkId', 128) &&
              data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -159,6 +195,7 @@ service cloud.firestore {
     function isValidInspectionRequest(data, projectId) {
       return data.projectId == projectId &&
              isBoundedUids(data.memberUids) &&
+             isOptString(data, 'companyId', 128) &&
              isValidId(data.assetId) &&
              data.assetCode is string && data.assetCode.size() >= 1 && data.assetCode.size() <= 80 &&
              data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
@@ -166,6 +203,10 @@ service cloud.firestore {
              data.fromM is int && data.fromM >= 0 &&
              data.toM is int && data.toM >= data.fromM &&
              data.status in ['pending', 'accepted', 'rejected', 'needs_fix'] &&
+             (!('visualStatus' in data) || data.visualStatus in ['pending', 'approved', 'rejected']) &&
+             (!('elevationStatus' in data) || data.elevationStatus in ['pending', 'approved', 'rejected']) &&
+             (!('elevationPass' in data) || data.elevationPass is bool) &&
+             isOptString(data, 'kmzPlacemarkId', 128) &&
              isOptString(data, 'checklistJson', 10000) &&
              isOptString(data, 'notes', 1000) &&
              isOptNumber(data, 'gpsLat') &&
@@ -175,6 +216,21 @@ service cloud.firestore {
              isOptString(data, 'reviewedBy', 128) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAttachment(data, projectId) {
+      return data.projectId == projectId &&
+             isBoundedUids(data.memberUids) &&
+             isOptString(data, 'companyId', 128) &&
+             data.parentType in ['request', 'section', 'chat'] &&
+             data.parentId is string && data.parentId.size() >= 1 && data.parentId.size() <= 128 &&
+             isOptString(data, 'localPath', 500) &&
+             isOptString(data, 'remoteUrl', 1000) &&
+             data.sha256 is string && data.sha256.size() >= 16 && data.sha256.size() <= 128 &&
+             isOptNumber(data, 'gpsLat') &&
+             isOptNumber(data, 'gpsLng') &&
+             data.uploaded is bool &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0;
     }
 
     function isValidSurveyPoint(data, projectId) {
@@ -202,11 +258,26 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidAccessRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.requestedRole is string && isInviteableRole(data.requestedRole) &&
+             data.requestedCompanyName is string && data.requestedCompanyName.size() <= 120 &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             isOptString(data, 'approvedProjectId', 128) &&
+             isOptString(data, 'assignedRole', 40) &&
+             isOptString(data, 'assignedCompanyId', 128) &&
+             isOptString(data, 'reviewedBy', 128) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(userId) && (isSuperAdmin() || request.auth.uid == userId);
+      allow list: if isSignedIn() && (isSuperAdmin() || resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
                        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'activeProjectId', 'createdAt', 'updatedAt']) &&
@@ -216,30 +287,59 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'activeProjectId', 'updatedAt']);
-      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow delete: if isSignedIn() && isValidId(userId) && (isSuperAdmin() || request.auth.uid == userId);
+    }
+
+    match /access_requests/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isSuperAdmin() ||
+        ('approvedProjectId' in existing() && isValidId(existing().approvedProjectId) && isProjectOwner(existing().approvedProjectId))
+      );
+      allow list: if isSignedIn() && isSuperAdmin();
+      allow create: if isSignedIn() && isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'requestedRole', 'requestedCompanyName', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'requestedRole', 'requestedCompanyName', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidAccessRequest(incoming());
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAccessRequest(incoming()) && (
+                         (request.auth.uid == userId &&
+                          existing().status != 'approved' &&
+                          incoming().status == 'pending' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['requestedRole', 'requestedCompanyName', 'status', 'updatedAt'])) ||
+                         ((isSuperAdmin() || ('approvedProjectId' in incoming() && isValidId(incoming().approvedProjectId) && isProjectOwner(incoming().approvedProjectId))) &&
+                          incoming().status in ['approved', 'rejected'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedProjectId', 'assignedRole', 'assignedCompanyId', 'reviewedBy', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(userId) && (isSuperAdmin() || request.auth.uid == userId);
     }
 
     match /invite_codes/{code} {
       allow get: if isSignedIn() && isValidId(code);
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow list: if isSignedIn() && (isSuperAdmin() || resource.data.ownerId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(code) &&
                        incoming().keys().hasAll(['ownerId', 'projectId', 'projectName', 'role', 'active', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['ownerId', 'projectId', 'projectName', 'role', 'scopedCompanyId', 'label', 'active', 'createdAt', 'updatedAt']) &&
                        isValidInviteCode(incoming()) &&
-                       get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId == request.auth.uid;
+                       (isSuperAdmin() || get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.ownerId == request.auth.uid);
       allow update: if isSignedIn() && isValidId(code) &&
                        isValidInviteCode(incoming()) &&
-                       existing().ownerId == request.auth.uid &&
+                       (isSuperAdmin() || existing().ownerId == request.auth.uid) &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().projectId == existing().projectId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'label', 'role', 'scopedCompanyId', 'updatedAt']);
-      allow delete: if isSignedIn() && isValidId(code) && existing().ownerId == request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(code) && (isSuperAdmin() || existing().ownerId == request.auth.uid);
     }
 
     match /projects/{projectId} {
-      allow get: if isSignedIn() && isValidId(projectId) && request.auth.uid in existing().memberUids;
-      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow get: if isSignedIn() && isValidId(projectId) && (isSuperAdmin() || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (isSuperAdmin() || request.auth.uid in resource.data.memberUids);
       allow create: if isSignedIn() && isValidId(projectId) &&
                        incoming().ownerId == request.auth.uid &&
                        request.auth.uid in incoming().memberUids &&
@@ -250,52 +350,56 @@ service cloud.firestore {
                        isValidProject(incoming()) &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Owner or Consultant updating project details
                          (isProjectOwnerOrConsultant(projectId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'assetKind', 'crsEpsg', 'clientName', 'consultantName', 'engineerCredit', 'contactPhone', 'workItemsJson', 'defaultWeightsJson', 'modulesJson', 'totalTargetLengthM', 'updatedAt'])) ||
-                         // Atomic join via invite code: adds ONLY self to memberUids and creates members/{uid} in same batch
                          (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
                           request.auth.uid in incoming().memberUids &&
                           incoming().memberUids.hasAll(existing().memberUids) &&
                           incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
                           existsAfter(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)))
                        );
-      allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(projectId) && (isSuperAdmin() || existing().ownerId == request.auth.uid);
 
       match /members/{memberUid} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && (isSuperAdmin() || request.auth.uid in existing().memberUids || memberUid == request.auth.uid);
+        allow list: if isSignedIn() && (isSuperAdmin() || request.auth.uid in resource.data.memberUids);
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) &&
-                         request.auth.uid in incoming().memberUids &&
+                         (isSuperAdmin() || request.auth.uid in incoming().memberUids) &&
                          incoming().keys().hasAll(['projectId', 'userId', 'memberUids', 'role', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['projectId', 'userId', 'memberUids', 'role', 'displayName', 'scopedCompanyId', 'inviteCode', 'createdAt', 'updatedAt']) &&
                          isValidProjectMember(incoming(), projectId, memberUid) && (
-                           // Owner creating initial own owner membership atomically with project
+                           isSuperAdmin() ||
                            (memberUid == request.auth.uid && incoming().role == 'owner' &&
                             getAfter(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid) ||
-                           // Owner adding a team member directly
                            isProjectOwner(projectId) ||
-                           // Signed-in user joining self using a valid active inviteCode document
                            (memberUid == request.auth.uid &&
                             'inviteCode' in incoming() &&
                             isValidId(incoming().inviteCode) &&
                             get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.active == true &&
                             get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.projectId == projectId &&
-                            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.role == incoming().role)
+                            get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.role == incoming().role &&
+                            (!('scopedCompanyId' in get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data) ||
+                             incoming().scopedCompanyId == get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.scopedCompanyId))
                          );
         allow update: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) &&
-                         isProjectOwner(projectId) &&
+                         (isSuperAdmin() || isProjectOwner(projectId)) &&
                          isValidProjectMember(incoming(), projectId, memberUid) &&
                          incoming().projectId == existing().projectId &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'scopedCompanyId', 'memberUids', 'updatedAt']);
-        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && isProjectOwner(projectId);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(memberUid) && (isSuperAdmin() || isProjectOwner(projectId));
       }
 
       match /companies/{companyId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(companyId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(companyId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? companyId == memberCompanyId(projectId) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? resource.id == memberCompanyId(projectId) : request.auth.uid in resource.data.memberUids)
+        );
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(companyId) &&
                          canWriteProjectField(projectId) &&
                          request.auth.uid in incoming().memberUids &&
@@ -312,8 +416,14 @@ service cloud.firestore {
       }
 
       match /contracts/{contractId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(contractId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(contractId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? existing().companyId == memberCompanyId(projectId) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? resource.data.companyId == memberCompanyId(projectId) : request.auth.uid in resource.data.memberUids)
+        );
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(contractId) &&
                          isProjectOwnerOrConsultant(projectId) &&
                          request.auth.uid in incoming().memberUids &&
@@ -330,32 +440,44 @@ service cloud.firestore {
       }
 
       match /assets/{assetId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(assetId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(assetId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in existing() && existing().companyId == memberCompanyId(projectId)) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in resource.data && resource.data.companyId == memberCompanyId(projectId)) : request.auth.uid in resource.data.memberUids)
+        );
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(assetId) &&
                          canWriteProjectField(projectId) &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['projectId', 'memberUids', 'code', 'assetKind', 'targetLengthM', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'companyId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'kmzPlacemarkId', 'createdAt', 'updatedAt']) &&
                          isValidProjectAsset(incoming(), projectId);
         allow update: if isSignedIn() && isValidId(projectId) && isValidId(assetId) &&
                          canWriteProjectField(projectId) &&
                          isValidProjectAsset(incoming(), projectId) &&
                          incoming().projectId == existing().projectId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'memberUids', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'companyId', 'code', 'assetKind', 'targetLengthM', 'capacityM3', 'zone', 'geometryWgs84Json', 'kmzPlacemarkId', 'memberUids', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(projectId) && isValidId(assetId) && isProjectOwnerOrConsultant(projectId);
       }
 
       match /sections/{sectionId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in existing() && existing().companyId == memberCompanyId(projectId)) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in resource.data && resource.data.companyId == memberCompanyId(projectId)) : request.auth.uid in resource.data.memberUids)
+        );
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) &&
                          canWriteProjectField(projectId) &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().updatedBy == request.auth.uid &&
                          incoming().keys().hasAll(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'workDate', 'dedupHash', 'updatedBy', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'kmzPlacemarkId', 'updatedBy', 'createdAt', 'updatedAt']) &&
                          isValidWorkSection(incoming(), projectId);
         allow update: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) &&
                          canWriteProjectField(projectId) &&
@@ -363,20 +485,26 @@ service cloud.firestore {
                          incoming().projectId == existing().projectId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedBy == request.auth.uid &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'memberUids', 'updatedBy', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'kmzPlacemarkId', 'memberUids', 'updatedBy', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && isProjectOwnerOrConsultant(projectId);
       }
 
       match /requests/{requestId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in existing() && existing().companyId == memberCompanyId(projectId)) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in resource.data && resource.data.companyId == memberCompanyId(projectId)) : request.auth.uid in resource.data.memberUids)
+        );
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(requestId) &&
-                         isProjectMemberExisting(projectId) &&
-                         projectRole(projectId) in ['owner', 'consultant', 'site_eng', 'surveyor', 'contractor'] &&
+                         canCreateInspectionRequest(projectId) &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().requestedBy == request.auth.uid &&
+                         (!isContractor(projectId) || ('companyId' in incoming() && incoming().companyId == memberCompanyId(projectId))) &&
                          incoming().keys().hasAll(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'requestedBy', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'requestedBy', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'visualStatus', 'elevationStatus', 'elevationPass', 'kmzPlacemarkId', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'requestedBy', 'reviewedBy', 'createdAt', 'updatedAt']) &&
                          isValidInspectionRequest(incoming(), projectId);
         allow update: if isSignedIn() && isValidId(projectId) && isValidId(requestId) &&
                          isValidInspectionRequest(incoming(), projectId) &&
@@ -384,17 +512,45 @@ service cloud.firestore {
                          incoming().requestedBy == existing().requestedBy &&
                          incoming().createdAt == existing().createdAt && (
                            (canWriteProjectField(projectId) &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'reviewedBy', 'memberUids', 'updatedAt'])) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'visualStatus', 'elevationStatus', 'elevationPass', 'kmzPlacemarkId', 'checklistJson', 'notes', 'gpsLat', 'gpsLng', 'photoSummary', 'reviewedBy', 'memberUids', 'updatedAt'])) ||
                            (existing().requestedBy == request.auth.uid && existing().status == 'pending' &&
                             incoming().status == 'pending' &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'gpsLat', 'gpsLng', 'photoSummary', 'updatedAt']))
+                            (!isContractor(projectId) || ('companyId' in incoming() && incoming().companyId == memberCompanyId(projectId))) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'gpsLat', 'gpsLng', 'photoSummary', 'kmzPlacemarkId', 'updatedAt']))
                          );
         allow delete: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && isProjectOwnerOrConsultant(projectId);
       }
 
+      match /attachments/{attachmentId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(attachmentId) && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in existing() && existing().companyId == memberCompanyId(projectId)) : request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isContractor(projectId) ? ('companyId' in resource.data && resource.data.companyId == memberCompanyId(projectId)) : request.auth.uid in resource.data.memberUids)
+        );
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(attachmentId) &&
+                         canCreateInspectionRequest(projectId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         (!isContractor(projectId) || ('companyId' in incoming() && incoming().companyId == memberCompanyId(projectId))) &&
+                         incoming().keys().hasAll(['projectId', 'memberUids', 'parentType', 'parentId', 'sha256', 'uploaded', 'createdAtMillis']) &&
+                         incoming().keys().hasOnly(['projectId', 'memberUids', 'companyId', 'parentType', 'parentId', 'localPath', 'remoteUrl', 'sha256', 'gpsLat', 'gpsLng', 'uploaded', 'createdAtMillis']) &&
+                         isValidAttachment(incoming(), projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(attachmentId) &&
+                         canCreateInspectionRequest(projectId) &&
+                         isValidAttachment(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().sha256 == existing().sha256 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['remoteUrl', 'uploaded', 'localPath', 'parentType', 'parentId', 'memberUids']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(attachmentId) && isProjectOwnerOrConsultant(projectId);
+      }
+
       match /survey_points/{pointId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(pointId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(pointId) &&
+                      (isSuperAdmin() || (!isContractor(projectId) && request.auth.uid in existing().memberUids));
+        allow list: if isSignedIn() &&
+                       (isSuperAdmin() || (!isContractor(projectId) && request.auth.uid in resource.data.memberUids));
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(pointId) &&
                          canWriteProjectField(projectId) &&
                          request.auth.uid in incoming().memberUids &&
@@ -411,10 +567,12 @@ service cloud.firestore {
       }
 
       match /audit_logs/{logId} {
-        allow get: if isSignedIn() && isValidId(projectId) && isValidId(logId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                      (isSuperAdmin() || (!isContractor(projectId) && request.auth.uid in existing().memberUids));
+        allow list: if isSignedIn() &&
+                       (isSuperAdmin() || (!isContractor(projectId) && request.auth.uid in resource.data.memberUids));
         allow create: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
-                         isProjectMemberExisting(projectId) &&
+                         (isSuperAdmin() || (isProjectMemberExisting(projectId) && !isContractor(projectId))) &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().keys().hasAll(['projectId', 'memberUids', 'entityType', 'entityId', 'action', 'summary', 'actorUid', 'createdAt']) &&
                          incoming().keys().hasOnly(['projectId', 'memberUids', 'entityType', 'entityId', 'action', 'summary', 'actorUid', 'createdAt']) &&

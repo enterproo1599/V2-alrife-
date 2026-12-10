@@ -57,7 +57,8 @@ data class ProjectAiContextSnapshot(
     val companySummaries: List<CompanyProgressSummary>,
     val overallWeightedPercent: Double,
     val workItems: List<WorkItemSpec>,
-    val allProjectsCount: Int
+    val allProjectsCount: Int,
+    val allowActionProposals: Boolean = true
 )
 
 /**
@@ -107,7 +108,7 @@ class AiAssistantService {
     private val systemPrompt = content {
         text(
             """
-            أنت المساعد الهندسي الذكي لمنصة "متابعة التنفيذ" المخصصة لإدارة استلامات الطرق والمدقات والأحواض.
+            أنت المساعد الهندسي الذكي لمنصة "الريف المصري" المخصصة لإدارة استلامات الطرق والمدقات والأحواض.
             تمتلك رؤية كاملة لحالة المشروع الحالي المرفقة بالأسفل.
             - أجب دائماً بالعربية المهنية الواضحة بناءً على الأرقام الحقيقية المرفقة فقط.
             - إذا طلب المستخدم إضافة قطاع أو تسجيل استلام أو طلب فحص (مثلاً: "ضيفلي القطاع دا على طريق SR10 من 0+500 لـ 1+200 لشركة الخليج فرمة")،
@@ -181,7 +182,13 @@ class AiAssistantService {
             if (rawJson.isBlank()) {
                 return Result.failure(IllegalStateException("أعاد نموذج الذكاء الاصطناعي استجابة فارغة"))
             }
-            Result.success(parseProposalJson(rawJson))
+            val parsed = parseProposalJson(rawJson)
+            val safeProposal = if (contextSnapshot.allowActionProposals) {
+                parsed
+            } else {
+                parsed.copy(actionType = "none")
+            }
+            Result.success(safeProposal)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI timed out after fallback", e)
             Result.failure(Exception("انتهت مهلة الاتصال بالذكاء الاصطناعي، يرجى المحاولة مرة أخرى."))
@@ -206,12 +213,12 @@ class AiAssistantService {
                 })
                 put("systemInstruction", JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().put("text",
-                        "أنت مساعد منصة متابعة التنفيذ الهندسي. أجب بـ JSON يحتوي: answerArabic, actionType (none|add_section|add_request), impactLevel (minor|major), assetCode, companyName, workItemKey, fromM (int), toM (int), status (done|needs_fix|delivered_only|maintenance), note."
+                        "أنت مساعد منصة الريف المصري الهندسي. أجب بـ JSON يحتوي: answerArabic, actionType (none|add_section|add_request), impactLevel (minor|major), assetCode, companyName, workItemKey, fromM (int), toM (int), status (done|needs_fix|delivered_only|maintenance), note."
                     )))
                 })
             }.toString()
 
-            val candidateModels = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")
+            val candidateModels = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
             var lastError: IllegalStateException? = null
             for (modelId in candidateModels) {
                 val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
@@ -292,6 +299,7 @@ class AiAssistantService {
             $companiesTxt
             أحدث القطاعات (${ctx.sections.size}):
             $recentSections
+            ${if (!ctx.allowActionProposals) "تنبيه صلاحيات: هذا الحساب للعرض/المقاول فقط؛ أجب عن الاستعلامات واجعل actionType=\"none\" دائماً." else ""}
 
             === طلب المستخدم ===
             $userPrompt
