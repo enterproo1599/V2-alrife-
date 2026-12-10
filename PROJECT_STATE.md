@@ -1,14 +1,26 @@
 # PROJECT_STATE.md
 
-## Quick Context
-Native Android Jetpack Compose supervision app ("THE KING 👑" / `com.aistudio.siteprogress.kmzpro`), Room offline-first (v6, `exportSchema = true`), Google Auth (`CredentialManager`), named Firestore DB (`R.string.firestore_database_id`), App Check, Firebase AI Logic, CameraX, GNSS NMEA, KMZ/DXF/CSV/WhatsApp parsers, PDF/Web exports, Consultant Chat, Secure KeyStore, and Debug APK export.
+## Context
+- Native Android (Kotlin/Compose M3, RTL) app `com.aistudio.siteprogress.kmzpro` ("الريف المصري").
+- Offline-first Room v6 (`exportSchema=true`, explicit migrations 1->6) + Firestore named DB + App Check + Firebase AI.
+- Repo: https://github.com/enterproo1599/V2-alrife- (main). Work dir for this upgrade: `/tmp/opencode/v2-alrife`.
 
-## Completed
-- **Phase 0–5**: Foundation, Room v1->v4 migrations, Google Auth, AutoSyncCoordinator, responsive Dashboard, Google Maps Compose + Rich KMZ / GroundOverlay parser.
-- **Phase 6**: Dual-stage handover engine, camera EXIF/SHA-256 site photo processor, CameraX live barcode/QR scanner (`مسح كود`), KMZ placemark linking, attachment upload fallback, unit tests (`DualStageHandoverTest`, `DatabaseMigrationTest`).
-- **Phase 7**: Consultant Chat (text, photo, voice notes with MediaRecorder/MediaPlayer), Room v6 `chat_messages` migration, SecureKeyStore AES-256-GCM for custom Gemini keys, 4 primary tabs + `المزيد` (`More` hub under `AppTab.SETTINGS`), full JUnit test suite & lint pass.
-- **Brand & Build**: Renamed application to "THE KING 👑" across Android resources, platform metadata, and tests; built and generated APK at `/apk/THE_KING-debug.apk` and `/apk/SiteProgress-debug.apk`.
+## Phase 0 (Safety net) — done
+- Verified Room v6 has explicit migrations (no destructive fallback) and `DatabaseMigrationTest` covers v1 rows/sync_queue survival.
+- Reconciled `AGENTS.md` with upgrade rules (D1/D2, role-from-code only, 14-day offline verified membership cache, rules+tests per feature).
+- `gemini-autofix.yml` is `workflow_dispatch` only (no auto-push on CI failure).
+- Build/CI baseline: AGP 8.8.2 / Kotlin 2.1.10 / KSP 2.1.10-1.0.31 / Gradle 8.11.1; CI green on commit `4ab30c4` before this phase.
 
-## Status
-- Fully built and tested with green Gradle verification and ready in project files.
+## Known constraints / risks
+- No Android SDK in this execution environment; local verification is static + unit-test source checks; authoritative build/test is GitHub Actions `build-android.yml`.
+- Large files to avoid refactoring except touched behavior: `MainViewModel.kt`, `MainAppShell.kt`, `CloudSyncRepository.kt`.
+- `apk/SiteProgress-debug.apk` is tracked upstream but missing locally; never stage its deletion.
 
+## Next phases (per upgrade prompt)
+- Phase 1: BrandConstants + theme system (SYSTEM/LIGHT/DARK/HIGH_CONTRAST) + splash.
+- Phase 2: Login/access requests/roles/contractor isolation (rules+tests).
+- Phase 3: Sync engine + SessionBootstrapper + App Check diagnostics.
+- Phase 4: Dashboard cleanup/overflow fixes.
+- Phase 5: Google Maps + KMZ fidelity + map interactions.
+- Phase 6: Sectors/handover workflow + attachments/photos.
+- Phase 7: Settings/tabs/consultant chat/AI tab.

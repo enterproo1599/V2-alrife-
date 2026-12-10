@@ -11,11 +11,13 @@
 - **حجم الملفات**: إبقاء كل ملف كود تحت ~300 سطر (وحد أقصى 500) عبر تقسيم النظريات والواجهات ومصادر البيانات إلى ملفات مستقلة واضحة.
 - **الأمان والخصوصية**:
   - ممنوع وضع أي مفاتيح سرية (`GEMINI_API_KEY` أو `MAPS_API_KEY`) داخل الكود المصدري أو git؛ تمريرها عبر `local.properties` / CI Secrets. مفتاح المستخدم الاختياري يُحفظ مشفراً بـ Android Keystore داخل `DataStore` فقط على جهازه.
-  - المصادقة السحابية حصراً عبر **Google Sign-In (`CredentialManager` + `GetSignInWithGoogleOption`)** (`ALLOW_ANON_CODE_LOGIN = false`)؛ يُحظر تماماً `signInAnonymously()` أو تسجيل الإيميل وكلمة المرور أو الدخول المحلي دون Google. أكواد الدعوة تُربط بحساب Google الموثق، والحساب `amerhussine9@gmail.com` هو `OWNER_EMAIL` (Super Admin).
+  - المصادقة السحابية حصراً عبر **Google Sign-In (`CredentialManager` + `GetSignInWithGoogleOption`)** (`ALLOW_ANON_CODE_LOGIN = false`)؛ يُحظر تماماً `signInAnonymously()` أو تسجيل الإيميل وكلمة المرور أو الدخول المحلي دون Google. أكواد الدعوة تُربط بحساب Google الموثق (الدور يأتي من الكود، لا من اختيار المستخدم)، والحساب `amerhussine9@gmail.com` هو `OWNER_EMAIL` (Super Admin).
+  - إعادة الدخول دون اتصال (D2): بعد تحقق سحابي ناجح يُسمح بفتح الجلسة offline لمدة 14 يوماً من كاش العضوية الموثّق (uid/role/projectIds/scopedCompanyId/verifiedAt) فقط؛ لا دور من إدخال المستخدم.
   - الأدوار المعتمدة: `owner`, `owner_engineer` (مع قبول `site_eng` كـ alias قديم), `consultant`, `surveyor`, `contractor` (معزول بـ `scopedCompanyId`), `viewer`.
   - استدعاء `FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))` دائماً وعدم استخدام `(default)` أبداً.
   - استدعاء `configureAppCheck(this, intent)` كأول خطوة في `MainActivity.onCreate()` قبل الواجهة أو الـ ViewModels.
   - قاعدة Room: `exportSchema = true` مع `Migration` صريح لكل تعديل دون `fallbackToDestructiveMigration`.
+  - قواعد Firestore: أي دور/مجموعة/حقل جديد يُضاف في `firestore.rules` ويُغطّى في `firestore.test.js` (emulator) ضمن نفس المرحلة.
 - **الأسماء والتعريب**:
   - واجهة RTL عربية كاملة مع دعم التبديل للإنجليزية (`i18n-ready`) وتبديل شكل الأرقام (`123` / `١٢٣`) وأربع وضعيات مظهر (تلقائي / فاتح / داكن / تباين عالٍ).
   - الهوية المعتمدة حرفياً: `"الريف المصري"`, `"شركة تنمية الريف المصري الجديد"`, `"OFFICE OF PROF. DR. HASSAN MAHDY"`, `"ENG. AMR HUSSEIN EISSA"`, `"01032258579"`.
