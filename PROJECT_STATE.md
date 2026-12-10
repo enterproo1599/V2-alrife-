@@ -11,9 +11,9 @@ Multi-project construction supervision Android platform ("متابعة التن�
 - Data & Sync: Room DB (`AppDatabase`), DataStore (`AppPreferencesStore`), `AppCheckInit`, `CloudSyncRepository`, `AutoSyncCoordinator`.
 - Services: `AiAssistantService` (`Firebase.ai` + custom API key), `GnssNmeaAdapter`, `PdfReportExporter` (A4 Landscape RTL), `WebPortalExporter` (connected live HTML portal).
 - UI: `AuthScreen` (Google + `طرق أخرى` role codes), `MainAppShell` + 5 tabs (`Dashboard`, `Map`, `Sections`, `Requests+Camera`, `Settings`).
-- CI/CD: `.github/workflows/build-android.yml` upgraded to Node 24 native actions (`checkout@v5`, `setup-java@v5`, `setup-android@v4`, `setup-gradle@v6`, `upload/download-artifact@v7`, `action-gh-release@v3`), read/write job split, explicit SDK 36.1/36 `--sdk_root`, isolated Gradle 9.3.1 wrapper bootstrap, CRLF-safe keystore decode, 3GB runner JVM cap.
-- Audit & Fix Loops (1–4): Fixed `DefaultLocale`, `InlinedApi` Bluetooth permissions, `ApplySharedPref`, `NoCredentialException`, HTML/Firestore XSS & ID validation, Arabic `assetIdFor` collision, `GnssNmeaAdapter` socket leak & `SupervisorJob`, `MainViewModel` malformed-file crash guard & merged-asset ID sync, XML XXE/SAX crash guard in `SmartFileImporter`, dependency-ordered `AutoSyncCoordinator` queue drain, and compiler/lint warnings (`!!`, `KTLC-288`, unchecked casts, `UseKtx`, `RedundantLabel`).
-- Verification: `compile_applet` succeeded; `EngineeringEngineTest` + `ExampleUnitTest` (all 8 tests) passed.
+- CI/CD: `.github/workflows/build-android.yml` (Node 24 native actions, explicit SDK 36.1/36, isolated Gradle 9.3.1 wrapper) + `.github/workflows/gemini-autofix.yml` + `scripts/auto_fix.py` (max 5-attempt Gemini API autofix & verify loop on build failures, auto-commit/push).
+- Audit & Fix Loops (1–5): Fixed `DefaultLocale`, `InlinedApi`, `ApplySharedPref`, `NoCredentialException`, HTML/Firestore XSS, Arabic `assetIdFor` collision, `GnssNmeaAdapter` socket leak, `MainViewModel`/`SmartFileImporter` guards, `AutoSyncCoordinator` dependency-ordered drain, compiler/lint warnings, and `auto_fix.py` path-traversal & `.github` prefix sanitization.
+- Verification: `compile_applet` & `./gradlew :app:assembleDebug` succeeded; `EngineeringEngineTest` + `ExampleUnitTest` (8/8) passed; `scripts/auto_fix.py` security/patch tests passed; signed APK packaged at `apk/SiteProgress-debug.apk` (31.13 MB).
 
 ## Next Step
-Ready for the user's sync/push to GitHub (`https://github.com/enterproo1599/V2-alrife-`) so GitHub Actions builds cleanly without Node 20 or `setup-java v4` warnings.
+Install or download `apk/SiteProgress-debug.apk` directly, or push to GitHub (`https://github.com/enterproo1599/V2-alrife-`) with `GEMINI_API_KEY` + Actions write permissions enabled.
