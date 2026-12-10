@@ -168,16 +168,7 @@ fun DashboardTab(
                 val totalKm = state.assets.sumOf { it.targetLengthM }.coerceAtLeast(proj.totalTargetLengthM) / 1000.0
                 val pendingReq = state.requests.count { it.status == RequestStatus.PENDING.key }
 
-                item(key = "hero_summary") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = brand.heroContainer),
-                        border = BorderStroke(if (brand.isHighContrast) 2.dp else 1.2.dp, brand.gold),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dashboard_hero_card")
-                    ) {
-                        Column(
+
                             modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -262,8 +253,9 @@ fun DashboardTab(
                             ) {
                                 if (isCompactOrLargeFont) {
                                     kpis.chunked(2).forEach { pair ->
-                                        Row(
+                                        FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             pair.forEach { (label, value) ->
@@ -272,8 +264,9 @@ fun DashboardTab(
                                         }
                                     }
                                 } else {
-                                    Row(
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         kpis.forEach { (label, value) ->
@@ -344,14 +337,14 @@ fun DashboardTab(
                             }
                         }
                     } else {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth().testTag("dashboard_actions_container")
                         ) {
                             OutlinedButton(
                                 onClick = onGoToMap,
                                 modifier = Modifier
-                                    .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("dashboard_open_map_button")
                             ) {
@@ -364,7 +357,6 @@ fun DashboardTab(
                                     onClick = onOpenAi,
                                     colors = ButtonDefaults.buttonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
                                     modifier = Modifier
-                                        .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("dashboard_open_ai_button")
                                 ) {
