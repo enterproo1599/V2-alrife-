@@ -9,6 +9,24 @@ import com.example.domain.model.InspectionRequestRecord
 import com.example.domain.model.ProjectRole
 import com.example.domain.model.WorkSectionRecord
 
+enum class Permission {
+    MANAGE_USERS_CODES_REQUESTS_BRANDING_EXPORT,
+    VIEW_ALL_CONTRACTORS_DATA,
+    ADD_SECTOR_MANUALLY,
+    ADD_SECTOR_AI,
+    SUBMIT_HANDOVER,
+    REVIEW_VISUAL,
+    REVIEW_ELEVATION,
+    CONSULTANT_CHAT,
+    AI_QUESTIONS
+}
+
+data class PermissionContext(
+    val scopedCompanyId: String? = null,
+    val entityCompanyId: String? = null,
+    val entityCompanyName: String? = null
+)
+
 object Permissions {
     const val OWNER_EMAIL: String = BrandConstants.OWNER_EMAIL
     const val ALLOW_ANON_CODE_LOGIN: Boolean = false
@@ -51,8 +69,7 @@ object Permissions {
             ProjectRole.OWNER,
             ProjectRole.OWNER_ENGINEER,
             ProjectRole.CONSULTANT,
-            ProjectRole.SITE_ENG,
-            ProjectRole.SURVEYOR
+            ProjectRole.CONTRACTOR
         )
 
     fun canDeleteSection(role: ProjectRole, email: String?): Boolean =
@@ -65,19 +82,13 @@ object Permissions {
         isSuperAdmin(email) || role in setOf(ProjectRole.OWNER, ProjectRole.SURVEYOR)
 
     fun canSubmitRequest(role: ProjectRole, email: String?): Boolean =
-        isSuperAdmin(email) || role != ProjectRole.VIEWER
+        isSuperAdmin(email) || role == ProjectRole.CONTRACTOR
 
     fun canViewSurveyPoints(role: ProjectRole, email: String?): Boolean =
         isSuperAdmin(email) || role != ProjectRole.CONTRACTOR
 
     fun canAccessConsultantChat(role: ProjectRole, email: String?): Boolean =
-        isSuperAdmin(email) || role in setOf(
-            ProjectRole.OWNER,
-            ProjectRole.OWNER_ENGINEER,
-            ProjectRole.CONSULTANT,
-            ProjectRole.SITE_ENG,
-            ProjectRole.SURVEYOR
-        )
+        isSuperAdmin(email) || role == ProjectRole.CONSULTANT
 
     fun canModerateConsultantChat(role: ProjectRole, email: String?): Boolean =
         isSuperAdmin(email) || role == ProjectRole.OWNER
@@ -88,8 +99,32 @@ object Permissions {
             ProjectRole.OWNER_ENGINEER,
             ProjectRole.CONSULTANT,
             ProjectRole.SITE_ENG,
-            ProjectRole.SURVEYOR
+            ProjectRole.SURVEYOR,
+            ProjectRole.CONTRACTOR // read-only at UI layer
         )
+
+    fun canUseAiSectorCreation(role: ProjectRole, email: String?): Boolean =
+        isSuperAdmin(email) || role == ProjectRole.CONSULTANT
+
+    fun canViewAiQuestions(role: ProjectRole, email: String?): Boolean =
+        isSuperAdmin(email) || role != ProjectRole.VIEWER
+
+    fun can(
+        role: ProjectRole,
+        email: String?,
+        permission: Permission,
+        @Suppress("UNUSED_PARAMETER") ctx: PermissionContext = PermissionContext()
+    ): Boolean = when (permission) {
+        Permission.MANAGE_USERS_CODES_REQUESTS_BRANDING_EXPORT -> canManageAdminSettings(role, email)
+        Permission.VIEW_ALL_CONTRACTORS_DATA -> !isContractorScoped(role, email)
+        Permission.ADD_SECTOR_MANUALLY -> canEditSections(role, email)
+        Permission.ADD_SECTOR_AI -> canUseAiSectorCreation(role, email)
+        Permission.SUBMIT_HANDOVER -> canSubmitRequest(role, email)
+        Permission.REVIEW_VISUAL -> canReviewVisual(role, email)
+        Permission.REVIEW_ELEVATION -> canReviewElevation(role, email)
+        Permission.CONSULTANT_CHAT -> canAccessConsultantChat(role, email)
+        Permission.AI_QUESTIONS -> canViewAiQuestions(role, email)
+    }
 
     fun isContractorScoped(role: ProjectRole, email: String?): Boolean =
         !isSuperAdmin(email) && role == ProjectRole.CONTRACTOR

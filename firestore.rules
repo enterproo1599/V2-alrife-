@@ -57,7 +57,7 @@ service cloud.firestore {
     function canWriteProjectField(projectId) {
       return isSuperAdmin() || (
         isProjectMemberExisting(projectId) &&
-        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'surveyor']
+        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'contractor']
       );
     }
     function isProjectOwnerOrConsultant(projectId) {
@@ -69,7 +69,7 @@ service cloud.firestore {
     function canCreateInspectionRequest(projectId) {
       return isSuperAdmin() || (
         isProjectMemberExisting(projectId) &&
-        projectRole(projectId) in ['owner', 'owner_engineer', 'consultant', 'site_eng', 'surveyor', 'contractor']
+        projectRole(projectId) in ['owner', 'contractor']
       );
     }
     function isProjectOwner(projectId) {
@@ -476,6 +476,7 @@ service cloud.firestore {
                          canWriteProjectField(projectId) &&
                          request.auth.uid in incoming().memberUids &&
                          incoming().updatedBy == request.auth.uid &&
+                         (!isContractor(projectId) || ('companyId' in incoming() && incoming().companyId == memberCompanyId(projectId))) &&
                          incoming().keys().hasAll(['projectId', 'memberUids', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'status', 'workDate', 'dedupHash', 'updatedBy', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['projectId', 'memberUids', 'contractId', 'companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'kmzPlacemarkId', 'updatedBy', 'createdAt', 'updatedAt']) &&
                          isValidWorkSection(incoming(), projectId);
@@ -485,6 +486,7 @@ service cloud.firestore {
                          incoming().projectId == existing().projectId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedBy == request.auth.uid &&
+                         (!isContractor(projectId) || ('companyId' in incoming() && incoming().companyId == memberCompanyId(projectId))) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['contractId', 'companyId', 'assetId', 'assetCode', 'companyName', 'workItemKey', 'fromM', 'toM', 'volumeOrCount', 'status', 'workDate', 'dedupHash', 'confidence', 'note', 'kmzPlacemarkId', 'memberUids', 'updatedBy', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(projectId) && isValidId(sectionId) && isProjectOwnerOrConsultant(projectId);
       }
@@ -519,6 +521,43 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'gpsLat', 'gpsLng', 'photoSummary', 'kmzPlacemarkId', 'updatedAt']))
                          );
         allow delete: if isSignedIn() && isValidId(projectId) && isValidId(requestId) && isProjectOwnerOrConsultant(projectId);
+      }
+
+      match /consultant_chat/{messageId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(messageId) && (
+          isSuperAdmin() ||
+          (isProjectMemberExisting(projectId) && projectRole(projectId) == 'consultant' && request.auth.uid in existing().memberUids)
+        );
+        allow list: if isSignedIn() && (
+          isSuperAdmin() ||
+          (isProjectMemberExisting(projectId) && projectRole(projectId) == 'consultant' && request.auth.uid in resource.data.memberUids)
+        );
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(messageId) &&
+                         isProjectMemberExisting(projectId) &&
+                         (isSuperAdmin() || projectRole(projectId) == 'consultant') &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().projectId == projectId &&
+                         incoming().senderUid == request.auth.uid &&
+                         isOptString(incoming(), 'senderName', 100) &&
+                         isOptString(incoming(), 'senderRole', 40) &&
+                         isOptString(incoming(), 'text', 3000) &&
+                         isOptString(incoming(), 'imageLocalPath', 500) &&
+                         isOptString(incoming(), 'imageRemoteUrl', 1000) &&
+                         isOptString(incoming(), 'audioLocalPath', 500) &&
+                         isOptString(incoming(), 'audioRemoteUrl', 1000) &&
+                         isOptInt(incoming(), 'audioDurationSec') &&
+                         incoming().uploaded is bool &&
+                         incoming().createdAtMillis is int && incoming().createdAtMillis >= 0;
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(messageId) &&
+                         (isSuperAdmin() || (existing().senderUid == request.auth.uid && projectRole(projectId) == 'consultant')) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().createdAtMillis == existing().createdAtMillis &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['text', 'imageRemoteUrl', 'audioRemoteUrl', 'uploaded', 'memberUids']);
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(messageId) && (
+          isSuperAdmin() ||
+          (existing().senderUid == request.auth.uid && projectRole(projectId) == 'consultant')
+        );
       }
 
       match /attachments/{attachmentId} {

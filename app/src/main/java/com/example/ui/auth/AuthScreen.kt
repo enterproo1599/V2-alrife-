@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Button
@@ -65,9 +64,7 @@ import com.example.R
 import com.example.data.local.AppUserSettings
 import com.example.domain.model.BrandConstants
 import com.example.domain.security.InviteCodeAttemptLimiter
-import com.example.ui.theme.CalligraphicBrandSeal
 import com.example.ui.theme.SiteProgressThemeTokens
-import com.example.ui.theme.VectorLetterALogo
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -157,7 +154,7 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                VectorLetterALogo(size = 86.dp, animated = false)
+                com.example.ui.theme.AlRifAEmblem(sizeDp = 140)
 
                 Text(
                     text = settings.appTitle,
@@ -170,12 +167,6 @@ fun AuthScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = brand.warmAmber,
                     textAlign = TextAlign.Center
-                )
-
-                CalligraphicBrandSeal(
-                    title = settings.officeName,
-                    subtitle = "${BrandConstants.CREATED_BY_LABEL} • ${settings.engineerCredit} • ${settings.contactPhone}",
-                    badgeTag = "الاستشاري والمنفذ"
                 )
 
                 Card(
@@ -233,22 +224,6 @@ fun AuthScreen(
                             }
                         }
 
-                        Button(
-                            onClick = onDirectSuperAdminAuth,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = brand.gold,
-                                contentColor = brand.slateDeep
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("direct_admin_signin_button")
-                        ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = brand.slateDeep)
-                            Spacer(Modifier.size(8.dp))
-                            Text("دخول فوري كمدير النظام (amerhussine9@gmail.com)", fontWeight = FontWeight.Bold)
-                        }
 
                         OutlinedButton(
                             onClick = { showCodeEntry = !showCodeEntry },
@@ -271,14 +246,14 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "أدخل كود الدعوة الممنوح لك من مدير المشروع (مثال: ALRIFE-2026 أو ENG-2026).",
+                                    text = "أدخل كود الدعوة الممنوح لك من مدير المشروع. سيتم ربطه بحساب Google والدور يأتي من الكود.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurfaceVariant
                                 )
                                 OutlinedTextField(
                                     value = inviteCode,
                                     onValueChange = { inviteCode = it.uppercase().trim() },
-                                    label = { Text("كود الدعوة (مثال: ALRIFE-2026)") },
+                                    label = { Text("كود الدعوة") },
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -290,30 +265,6 @@ fun AuthScreen(
                                         color = scheme.error,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
-                                }
-                                Button(
-                                    onClick = {
-                                        val clean = inviteCode.trim()
-                                        if (clean.isBlank()) {
-                                            errorMsg = "أدخل كود الدعوة أولاً"
-                                            return@Button
-                                        }
-                                        onDirectCodeAuth(clean)
-                                    },
-                                    enabled = inviteCode.isNotBlank(),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = scheme.secondary,
-                                        contentColor = scheme.onSecondary
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("direct_code_enter_button")
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
-                                    Spacer(Modifier.size(8.dp))
-                                    Text("دخول فوري بالكود (للمعاينة والموقع)", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -353,7 +304,7 @@ fun AuthScreen(
                                 ) {
                                     Icon(Icons.Rounded.Key, contentDescription = null)
                                     Spacer(Modifier.size(8.dp))
-                                    Text("ربط وتفعيل الكود عبر Google", fontWeight = FontWeight.Bold)
+                                    Text("تسجيل دخول Google وتفعيل الكود", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
