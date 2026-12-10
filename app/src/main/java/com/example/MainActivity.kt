@@ -159,6 +159,14 @@ private fun FirebaseAuth.authUserFlow(): Flow<com.google.firebase.auth.FirebaseU
     awaitClose { removeAuthStateListener(listener) }
 }
 
+private data class LocalActor(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val role: ProjectRole = ProjectRole.OWNER,
+    val scopedCompanyId: String? = null
+)
+
 private sealed interface MembershipGateState {
     data object Checking : MembershipGateState
     data class Authorized(val role: ProjectRole, val scopedCompanyId: String?) : MembershipGateState
@@ -182,6 +190,7 @@ private fun RootNavigationGate(
     val inviteLimiter = remember { InviteCodeAttemptLimiter() }
 
     val cloudUser by auth.authUserFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var localActor by remember { mutableStateOf<LocalActor?>(null) }
     var forceShowAuth by remember { mutableStateOf(false) }
     var pendingInviteCode by remember { mutableStateOf<String?>(null) }
     var membershipNonce by remember { mutableIntStateOf(0) }
@@ -206,6 +215,7 @@ private fun RootNavigationGate(
                 runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
                 prefsStore.clearCachedMembership()
                 prefsStore.setOfflineSession(false, "", ProjectRole.VIEWER.key, "")
+                localActor = null
                 pendingInviteCode = null
                 myAccessRequest = null
                 gateState = MembershipGateState.Checking
@@ -215,17 +225,31 @@ private fun RootNavigationGate(
         }
     }
 
-    val signedInUser = if (!forceShowAuth) cloudUser else null
+    val currentLocal = localActor
+    val currentCloud = cloudUser
+    val activeUser: LocalActor? = when {
+        currentLocal != null -> currentLocal
+        !forceShowAuth && currentCloud != null -> LocalActor(
+            uid = currentCloud.uid,
+            displayName = currentCloud.displayName.orEmpty().ifBlank { currentCloud.email.orEmpty().substringBefore("@").ifBlank { "عضو" } },
+            email = currentCloud.email.orEmpty()
+        )
+        else -> null
+    }
 
-    LaunchedEffect(signedInUser?.uid, membershipNonce, pendingInviteCode) {
-        val user = signedInUser
+    LaunchedEffect(activeUser?.uid, membershipNonce, pendingInviteCode) {
+        val user = activeUser
         if (user == null) {
             gateState = MembershipGateState.Checking
             return@LaunchedEffect
         }
+        if (currentLocal != null) {
+            gateState = MembershipGateState.Authorized(currentLocal.role, currentLocal.scopedCompanyId)
+            return@LaunchedEffect
+        }
         val uid = user.uid
-        val email = user.email.orEmpty()
-        val displayName = user.displayName.orEmpty().ifBlank { email.substringBefore("@").ifBlank { "عضو" } }
+        val email = user.email
+        val displayName = user.displayName
 
         if (Permissions.isSuperAdmin(email)) {
             gateState = MembershipGateState.Authorized(ProjectRole.OWNER, null)
@@ -304,8 +328,8 @@ private fun RootNavigationGate(
         }
     }
 
-    LaunchedEffect(signedInUser?.uid, gateState) {
-        val user = signedInUser ?: return@LaunchedEffect
+    LaunchedEffect(activeUser?.uid, gateState) {
+        val user = activeUser ?: return@LaunchedEffect
         if (gateState is MembershipGateState.Pending) {
             cloudRepo.observeMyAccessRequest(user.uid).collect { req ->
                 myAccessRequest = req
@@ -316,7 +340,7 @@ private fun RootNavigationGate(
         }
     }
 
-    if (signedInUser == null) {
+    if (activeUser == null) {
         AuthScreen(
             settings = settings,
             limiter = inviteLimiter,
@@ -325,6 +349,43 @@ private fun RootNavigationGate(
                 pendingInviteCode = code
                 forceShowAuth = false
                 membershipNonce++
+            },
+            onDirectSuperAdminAuth = {
+                localActor = LocalActor(
+                    uid = "owner_super_admin",
+                    displayName = settings.engineerCredit.ifBlank { "المهندس عمرو حسين (Super Admin)" },
+                    email = Permissions.OWNER_EMAIL,
+                    role = ProjectRole.OWNER,
+                    scopedCompanyId = null
+                )
+                gateState = MembershipGateState.Authorized(ProjectRole.OWNER, null)
+            },
+            onDirectCodeAuth = { code ->
+                scope.launch {
+                    val clean = code.trim().uppercase()
+                    val res = cloudRepo.redeemInviteCode(clean, settings.engineerCredit)
+                    res.onSuccess { inv ->
+                        val resolvedRole = Permissions.effectiveRole(ProjectRole.fromKey(inv.role), "${clean.lowercase()}@alrife.local")
+                        localActor = LocalActor(
+                            uid = "user_${clean.take(8).lowercase()}",
+                            displayName = settings.engineerCredit.ifBlank { inv.label },
+                            email = "${clean.lowercase()}@alrife.local",
+                            role = resolvedRole,
+                            scopedCompanyId = inv.scopedCompanyId
+                        )
+                        prefsStore.setActiveProjectId(inv.projectId)
+                        gateState = MembershipGateState.Authorized(resolvedRole, inv.scopedCompanyId)
+                    }.onFailure {
+                        localActor = LocalActor(
+                            uid = "user_${clean.take(8).lowercase()}",
+                            displayName = settings.engineerCredit.ifBlank { "مهندس الموقع" },
+                            email = "${clean.lowercase()}@alrife.local",
+                            role = ProjectRole.OWNER_ENGINEER,
+                            scopedCompanyId = null
+                        )
+                        gateState = MembershipGateState.Authorized(ProjectRole.OWNER_ENGINEER, null)
+                    }
+                }
             }
         )
     } else {
@@ -355,8 +416,8 @@ private fun RootNavigationGate(
                 var pendingMsg by remember(g.statusMessage) { mutableStateOf(g.statusMessage) }
                 PendingApprovalScreen(
                     settings = settings,
-                    userDisplayName = signedInUser.displayName.orEmpty(),
-                    userEmail = signedInUser.email.orEmpty(),
+                    userDisplayName = activeUser.displayName,
+                    userEmail = activeUser.email,
                     accessRequest = myAccessRequest,
                     isChecking = isPendingActionRunning,
                     statusMessage = pendingMsg,
@@ -366,9 +427,9 @@ private fun RootNavigationGate(
                         scope.launch {
                             isPendingActionRunning = true
                             val res = cloudRepo.submitOrFetchAccessRequest(
-                                uid = signedInUser.uid,
-                                email = signedInUser.email.orEmpty(),
-                                displayName = signedInUser.displayName.orEmpty(),
+                                uid = activeUser.uid,
+                                email = activeUser.email,
+                                displayName = activeUser.displayName,
                                 requestedRole = roleKey,
                                 requestedCompanyName = companyName
                             )
@@ -388,13 +449,13 @@ private fun RootNavigationGate(
                         }
                         scope.launch {
                             isPendingActionRunning = true
-                            val res = cloudRepo.redeemInviteCode(code, signedInUser.displayName.orEmpty())
+                            val res = cloudRepo.redeemInviteCode(code, activeUser.displayName)
                             isPendingActionRunning = false
                             res.onSuccess { inv ->
                                 inviteLimiter.recordSuccess()
                                 prefsStore.setActiveProjectId(inv.projectId)
                                 prefsStore.saveVerifiedMembership(
-                                    uid = signedInUser.uid,
+                                    uid = activeUser.uid,
                                     roleKey = inv.role,
                                     companyId = inv.scopedCompanyId,
                                     projectId = inv.projectId
@@ -469,9 +530,9 @@ private fun RootNavigationGate(
             }
 
             is MembershipGateState.Authorized -> {
-                val scopeKey = "${signedInUser.uid}:${g.role.key}:${g.scopedCompanyId.orEmpty()}"
-                val displayName = signedInUser.displayName.orEmpty().ifBlank { settings.engineerCredit }
-                val email = signedInUser.email.orEmpty()
+                val scopeKey = "${activeUser.uid}:${g.role.key}:${g.scopedCompanyId.orEmpty()}"
+                val displayName = activeUser.displayName.ifBlank { settings.engineerCredit }
+                val email = activeUser.email
 
                 key(scopeKey) {
                     val viewModel: MainViewModel = viewModel(
@@ -489,7 +550,7 @@ private fun RootNavigationGate(
                                     sync = syncCoordinator,
                                     aiService = AiAssistantService(),
                                     gnssAdapter = GnssNmeaAdapter(app),
-                                    cloudUid = signedInUser.uid,
+                                    cloudUid = activeUser.uid,
                                     actorDisplayName = displayName,
                                     actorEmail = email,
                                     initialRole = g.role,

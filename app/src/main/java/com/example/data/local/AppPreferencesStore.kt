@@ -102,7 +102,7 @@ class AppPreferencesStore(private val context: Context) {
 
         val resolvedTitle = when {
             rawTitle.isNullOrBlank() -> BrandConstants.APP_TITLE
-            !migrated && rawTitle == BrandConstants.LEGACY_APP_TITLE -> BrandConstants.APP_TITLE
+            rawTitle == "الريف المصري" || rawTitle == BrandConstants.LEGACY_APP_TITLE -> BrandConstants.APP_TITLE
             else -> rawTitle
         }
         val resolvedOffice = when {

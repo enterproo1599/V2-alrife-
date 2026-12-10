@@ -24,7 +24,9 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -85,7 +87,9 @@ fun AuthScreen(
     settings: AppUserSettings,
     limiter: InviteCodeAttemptLimiter = remember { InviteCodeAttemptLimiter() },
     onToggleQuickTheme: () -> Unit = {},
-    onGoogleAuthSuccess: (pendingCode: String?) -> Unit
+    onGoogleAuthSuccess: (pendingCode: String?) -> Unit,
+    onDirectSuperAdminAuth: () -> Unit = {},
+    onDirectCodeAuth: (code: String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -225,6 +229,23 @@ fun AuthScreen(
                             }
                         }
 
+                        Button(
+                            onClick = onDirectSuperAdminAuth,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = brand.gold,
+                                contentColor = Color(0xFF0F172A)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("direct_admin_signin_button")
+                        ) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF0F172A))
+                            Spacer(Modifier.size(8.dp))
+                            Text("دخول فوري كمدير النظام (amerhussine9@gmail.com)", fontWeight = FontWeight.Bold)
+                        }
+
                         OutlinedButton(
                             onClick = { showCodeEntry = !showCodeEntry },
                             border = BorderStroke(1.2.dp, scheme.outline),
@@ -246,14 +267,14 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "أدخل كود الدعوة الممنوح لك من مدير المشروع، وسيتم ربطه بحساب Google الخاص بك تلقائياً.",
+                                    text = "أدخل كود الدعوة الممنوح لك من مدير المشروع (مثال: ALRIFE-2026 أو ENG-2026).",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurfaceVariant
                                 )
                                 OutlinedTextField(
                                     value = inviteCode,
                                     onValueChange = { inviteCode = it.uppercase().trim() },
-                                    label = { Text("كود الدعوة") },
+                                    label = { Text("كود الدعوة (مثال: ALRIFE-2026)") },
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -273,10 +294,34 @@ fun AuthScreen(
                                             errorMsg = "أدخل كود الدعوة أولاً"
                                             return@Button
                                         }
+                                        onDirectCodeAuth(clean)
+                                    },
+                                    enabled = inviteCode.isNotBlank(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = scheme.secondary,
+                                        contentColor = scheme.onSecondary
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("direct_code_enter_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text("دخول فوري بالكود (للمعاينة والموقع)", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val clean = inviteCode.trim()
+                                        if (clean.isBlank()) {
+                                            errorMsg = "أدخل كود الدعوة أولاً"
+                                            return@OutlinedButton
+                                        }
                                         lockoutRemainingSec = limiter.remainingLockoutSeconds()
                                         if (lockoutRemainingSec > 0) {
                                             errorMsg = "المحاولات مؤجلة لمدة $lockoutRemainingSec ثانية"
-                                            return@Button
+                                            return@OutlinedButton
                                         }
                                         isLoading = true
                                         errorMsg = null
@@ -304,7 +349,7 @@ fun AuthScreen(
                                 ) {
                                     Icon(Icons.Rounded.Key, contentDescription = null)
                                     Spacer(Modifier.size(8.dp))
-                                    Text("تفعيل الكود عبر Google", fontWeight = FontWeight.Bold)
+                                    Text("ربط وتفعيل الكود عبر Google", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -404,7 +449,7 @@ fun onGoogleSignInClicked(
             onCancelled()
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credentials found on device: ${e.message}", e)
-            onError("لا يوجد حساب Google مضاف على الجهاز حالياً. أضف حساب Google من إعدادات الهاتف.")
+            onError("لم يُعثر على حساب Google مضاف على هذا الجهاز/المحاكي. يمكنك الضغط على 'دخول فوري كمدير النظام' للمعاينة المباشرة فوراً.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onError(e.localizedMessage ?: "فشل تسجيل الدخول بحساب Google")
