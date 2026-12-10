@@ -32,7 +32,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Ensure Android SDK 36 & Licenses
+      - name: Ensure Android SDK & Licenses
         shell: bash
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -43,7 +43,7 @@ jobs:
           printf "\n601085b94cd77f0b54ff86406957099ebe79c4d6\n" > "$SDK_DIR/licenses/android-gdk-license"
           printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36.1" "build-tools;36.0.0" || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Prepare Debug Keystore
         shell: bash
@@ -67,11 +67,11 @@ jobs:
           if [ ! -f ./gradlew ] || [ ! -f ./gradle/wrapper/gradle-wrapper.jar ]; then
             TMP_WRAP=$(mktemp -d)
             if command -v gradle >/dev/null 2>&1; then
-              (cd "$TMP_WRAP" && gradle wrapper --gradle-version 9.3.1)
+              (cd "$TMP_WRAP" && gradle wrapper --gradle-version 8.11.1)
             else
-              curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o "$TMP_WRAP/gradle.zip"
+              curl -sSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o "$TMP_WRAP/gradle.zip"
               unzip -q "$TMP_WRAP/gradle.zip" -d "$TMP_WRAP/dist"
-              (cd "$TMP_WRAP" && "$TMP_WRAP/dist/gradle-9.3.1/bin/gradle" wrapper --gradle-version 9.3.1)
+              (cd "$TMP_WRAP" && "$TMP_WRAP/dist/gradle-8.11.1/bin/gradle" wrapper --gradle-version 8.11.1)
             fi
             cp "$TMP_WRAP/gradlew" ./gradlew
             mkdir -p ./gradle/wrapper
