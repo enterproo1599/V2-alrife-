@@ -219,18 +219,22 @@ fun MainAppShell(
                     actions = {
                         IconButton(
                             onClick = {
-                                val currentlyDark = when (state.settings.themeMode) {
-                                    ThemeMode.DARK -> true
-                                    ThemeMode.LIGHT, ThemeMode.HIGH_CONTRAST -> false
-                                    ThemeMode.SYSTEM -> systemIsDark
+                                val next = when (state.settings.themeMode) {
+                                    ThemeMode.SYSTEM, ThemeMode.LIGHT -> ThemeMode.DARK
+                                    ThemeMode.DARK -> ThemeMode.HIGH_CONTRAST
+                                    ThemeMode.HIGH_CONTRAST -> ThemeMode.LIGHT
                                 }
-                                viewModel.setThemeMode(if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK)
+                                viewModel.setThemeMode(next)
                             },
                             modifier = Modifier.testTag("top_theme_toggle_button")
                         ) {
                             Icon(
-                                imageVector = if (brand.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = "تبديل المظهر فاتح / داكن",
+                                imageVector = when (state.settings.themeMode) {
+                                    ThemeMode.DARK -> Icons.Rounded.Tune
+                                    ThemeMode.HIGH_CONTRAST -> Icons.Rounded.LightMode
+                                    ThemeMode.SYSTEM, ThemeMode.LIGHT -> Icons.Rounded.DarkMode
+                                },
+                                contentDescription = "تبديل المظهر: مضيء / مظلم / تباين عالي",
                                 tint = brand.onTopBarContainer
                             )
                         }

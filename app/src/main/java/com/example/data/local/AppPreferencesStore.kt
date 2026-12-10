@@ -102,7 +102,8 @@ class AppPreferencesStore(private val context: Context) {
 
         val resolvedTitle = when {
             rawTitle.isNullOrBlank() -> BrandConstants.APP_TITLE
-            rawTitle == "الريف المصري" || rawTitle == BrandConstants.LEGACY_APP_TITLE -> BrandConstants.APP_TITLE
+            !migrated && (rawTitle == BrandConstants.LEGACY_APP_TITLE || rawTitle == BrandConstants.LEGACY_APP_TITLE_KING) -> BrandConstants.APP_TITLE
+            rawTitle == BrandConstants.LEGACY_APP_TITLE -> BrandConstants.APP_TITLE
             else -> rawTitle
         }
         val resolvedOffice = when {
@@ -154,17 +155,20 @@ class AppPreferencesStore(private val context: Context) {
 
     suspend fun migrateLegacyBrandingIfNeeded() {
         context.dataStore.edit { p ->
-            if (p[Keys.MIGRATED_BRAND_V1] == true) return@edit
-            if (p[Keys.APP_TITLE].isNullOrBlank() || p[Keys.APP_TITLE] == BrandConstants.LEGACY_APP_TITLE) {
+            val title = p[Keys.APP_TITLE]
+            if (title.isNullOrBlank() || title == BrandConstants.LEGACY_APP_TITLE || title == BrandConstants.LEGACY_APP_TITLE_KING) {
                 p[Keys.APP_TITLE] = BrandConstants.APP_TITLE
             }
-            if (p[Keys.OFFICE_NAME].isNullOrBlank() || p[Keys.OFFICE_NAME] == BrandConstants.LEGACY_OFFICE_AR) {
+            val office = p[Keys.OFFICE_NAME]
+            if (office.isNullOrBlank() || office == BrandConstants.LEGACY_OFFICE_AR) {
                 p[Keys.OFFICE_NAME] = BrandConstants.OFFICE_ENGLISH
             }
-            if (p[Keys.CLIENT_NAME].isNullOrBlank() || p[Keys.CLIENT_NAME] == BrandConstants.LEGACY_CLIENT_AR) {
+            val client = p[Keys.CLIENT_NAME]
+            if (client.isNullOrBlank() || client == BrandConstants.LEGACY_CLIENT_AR) {
                 p[Keys.CLIENT_NAME] = BrandConstants.CLIENT_SUBTITLE
             }
-            if (p[Keys.ENGINEER_CREDIT].isNullOrBlank() || p[Keys.ENGINEER_CREDIT] == BrandConstants.LEGACY_ENGINEER_AR) {
+            val eng = p[Keys.ENGINEER_CREDIT]
+            if (eng.isNullOrBlank() || eng == BrandConstants.LEGACY_ENGINEER_AR) {
                 p[Keys.ENGINEER_CREDIT] = BrandConstants.ENGINEER_ENGLISH
             }
             if (p[Keys.CONTACT_PHONE].isNullOrBlank()) {

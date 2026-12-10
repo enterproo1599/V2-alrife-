@@ -200,12 +200,11 @@ private fun RootNavigationGate(
     val systemIsDark = isSystemInDarkTheme()
 
     val toggleQuickTheme: () -> Unit = {
-        val currentlyDark = when (settings.themeMode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT, ThemeMode.HIGH_CONTRAST -> false
-            ThemeMode.SYSTEM -> systemIsDark
+        val next = when (settings.themeMode) {
+            ThemeMode.SYSTEM, ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.HIGH_CONTRAST
+            ThemeMode.HIGH_CONTRAST -> ThemeMode.LIGHT
         }
-        val next = if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK
         scope.launch { prefsStore.setThemeMode(next) }
     }
 

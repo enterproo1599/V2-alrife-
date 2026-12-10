@@ -296,7 +296,7 @@ fun ConsultantChatScreen(
                             .background(brand.gold, CircleShape)
                             .testTag("chat_send_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = Color(0xFF0F172A))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = brand.slateDeep)
                     }
                 }
             }

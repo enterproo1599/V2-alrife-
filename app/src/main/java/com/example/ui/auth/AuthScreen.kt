@@ -137,8 +137,12 @@ fun AuthScreen(
                     .testTag("auth_theme_toggle_button")
             ) {
                 Icon(
-                    imageVector = if (brand.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    contentDescription = "تبديل المظهر فاتح / داكن",
+                    imageVector = when (settings.themeMode) {
+                        com.example.ui.theme.ThemeMode.DARK -> Icons.Rounded.Tune
+                        com.example.ui.theme.ThemeMode.HIGH_CONTRAST -> Icons.Rounded.LightMode
+                        com.example.ui.theme.ThemeMode.SYSTEM, com.example.ui.theme.ThemeMode.LIGHT -> Icons.Rounded.DarkMode
+                    },
+                    contentDescription = "تبديل المظهر: مضيء / مظلم / تباين عالي",
                     tint = scheme.primary
                 )
             }
@@ -233,7 +237,7 @@ fun AuthScreen(
                             onClick = onDirectSuperAdminAuth,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = brand.gold,
-                                contentColor = Color(0xFF0F172A)
+                                contentColor = brand.slateDeep
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -241,7 +245,7 @@ fun AuthScreen(
                                 .height(50.dp)
                                 .testTag("direct_admin_signin_button")
                         ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF0F172A))
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = brand.slateDeep)
                             Spacer(Modifier.size(8.dp))
                             Text("دخول فوري كمدير النظام (amerhussine9@gmail.com)", fontWeight = FontWeight.Bold)
                         }

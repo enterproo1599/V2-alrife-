@@ -273,6 +273,59 @@ fun CalligraphicBrandSeal(
     }
 }
 
+
+@Composable
+fun AlRifAEmblem(modifier: Modifier = Modifier, sizeDp: Int = 150) {
+    val gold = Color(0xFFD4AF37)
+    val goldSoft = Color(0xFFF4D77A)
+    val leaf = Color(0xFF4CAF50)
+    val leafDark = Color(0xFF2E7D32)
+    Box(modifier = modifier.size(sizeDp.dp).semantics { contentDescription = "شعار الريف المصري" }, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val top = h * 0.08f
+            val bottom = h * 0.90f
+            val left = w * 0.16f
+            val right = w * 0.84f
+            val midY = h * 0.58f
+            val strokeW = w * 0.06f
+
+            // Geometric A
+            drawLine(gold, start = Offset(cx, top), end = Offset(left, bottom), strokeWidth = strokeW, cap = StrokeCap.Round)
+            drawLine(gold, start = Offset(cx, top), end = Offset(right, bottom), strokeWidth = strokeW, cap = StrokeCap.Round)
+            drawLine(goldSoft, start = Offset(w * 0.33f, midY), end = Offset(w * 0.67f, midY), strokeWidth = strokeW * 0.72f, cap = StrokeCap.Round)
+
+            // Green leaves on the left
+            val leafCenter = Offset(w * 0.28f, h * 0.46f)
+            val leafSize = Size(w * 0.18f, h * 0.10f)
+            rotate(-35f, pivot = leafCenter) {
+                drawOval(leaf, topLeft = Offset(leafCenter.x - leafSize.width / 2, leafCenter.y - leafSize.height / 2), size = leafSize)
+            }
+            rotate(-10f, pivot = Offset(w * 0.22f, h * 0.56f)) {
+                drawOval(leafDark, topLeft = Offset(w * 0.13f, h * 0.52f), size = Size(w * 0.16f, h * 0.085f))
+            }
+            rotate(-58f, pivot = Offset(w * 0.34f, h * 0.36f)) {
+                drawOval(Color(0xFF7CCB7A), topLeft = Offset(w * 0.27f, h * 0.31f), size = Size(w * 0.14f, h * 0.075f))
+            }
+            drawLine(Color(0xFFD8F0D2), start = Offset(w * 0.19f, h * 0.58f), end = Offset(w * 0.36f, h * 0.36f), strokeWidth = w * 0.008f, cap = StrokeCap.Round)
+
+            // base accent
+            drawLine(goldSoft.copy(alpha = 0.6f), start = Offset(w * 0.20f, bottom + h * 0.03f), end = Offset(w * 0.80f, bottom + h * 0.03f), strokeWidth = w * 0.01f, cap = StrokeCap.Round)
+        }
+        Text(
+            text = "الريف",
+            fontFamily = ArefRuqaaFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = (sizeDp * 0.18f).sp,
+            color = gold,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = (sizeDp * 0.10f).dp, top = (sizeDp * 0.05f).dp)
+        )
+    }
+}
 /**
  * Crisp pure-vector splash screen (<= 1.8s) running session initialization in parallel.
  */
@@ -380,17 +433,23 @@ fun LuxuryIntroSplash(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
 
             AnimatedVisibility(
                 visible = step2,
                 enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 4 }
             ) {
-                CalligraphicBrandSeal(
-                    title = officeName,
-                    subtitle = clientName,
-                    badgeTag = "الاستشاري والجهة المالكة"
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AlRifAEmblem(sizeDp = 160)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = officeName,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))

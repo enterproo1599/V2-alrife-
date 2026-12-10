@@ -81,7 +81,7 @@ class ThemeContrastTest {
         assertEquals(FieldHighContrastColorScheme, resolveColorScheme(ThemeMode.HIGH_CONTRAST, systemIsDark = true))
         assertTrue(resolveBrandColors(ThemeMode.HIGH_CONTRAST, systemIsDark = false).isHighContrast)
 
-        assertEquals("THE KING 👑", BrandConstants.APP_TITLE)
+        assertEquals("الريف المصري", BrandConstants.APP_TITLE)
         assertEquals("شركة تنمية الريف المصري الجديد", BrandConstants.CLIENT_SUBTITLE)
         assertEquals("OFFICE OF PROF. DR. HASSAN MAHDY", BrandConstants.OFFICE_ENGLISH)
         assertEquals("ENG. AMR HUSSEIN EISSA", BrandConstants.ENGINEER_ENGLISH)
