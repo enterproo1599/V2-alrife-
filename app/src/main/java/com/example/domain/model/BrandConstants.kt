@@ -1,7 +1,7 @@
 package com.example.domain.model
 
 object BrandConstants {
-    const val APP_TITLE = "الريف المصري"
+    const val APP_TITLE = "THE KING 👑"
     const val CLIENT_SUBTITLE = "شركة تنمية الريف المصري الجديد"
     const val OFFICE_ENGLISH = "OFFICE OF PROF. DR. HASSAN MAHDY"
     const val CREATED_BY_LABEL = "إنشاء"
